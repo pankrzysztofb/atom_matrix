@@ -387,14 +387,36 @@
       filter: brightness(0.2);
     }
 
-    /* Widget / tekst input */
+    /* Edycja w pastylce: ten sam krój co klocek, bez natywnej strzałki datalist */
     .blocklyWidgetDiv .blocklyHtmlInput,
     .blocklyDropDownDiv .blocklyHtmlInput {
       background: #ffffff !important;
       color: #1e293b !important;
-      font-weight: 700 !important;
-      border: 1px solid #cbd5e1 !important;
-      border-radius: 8px !important;
+      font-family: "Plus Jakarta Sans", system-ui, sans-serif !important;
+      font-weight: 600 !important;
+      letter-spacing: -0.01em !important;
+      border: none !important;
+      border-radius: 999px !important;
+      padding: 0 !important;
+      margin: 0 !important;
+      box-shadow: none !important;
+      -webkit-appearance: none !important;
+      appearance: none !important;
+    }
+    .blocklyHtmlInput::selection {
+      background: #e2e8f0;
+      color: #1e293b;
+    }
+    .blocklyHtmlInput::-webkit-calendar-picker-indicator,
+    .blocklyHtmlInput::-webkit-list-button,
+    .blocklyHtmlInput::-webkit-clear-button {
+      display: none !important;
+      -webkit-appearance: none !important;
+      appearance: none !important;
+      width: 0 !important;
+      margin: 0 !important;
+      opacity: 0 !important;
+      pointer-events: none !important;
     }
 
     /* Modal / Toast */
@@ -569,15 +591,15 @@
 
     <category name="Zmienne" colour="#ffb086">
       <block type="var_set">
-        <field name="NAME">predkosc</field>
+        <field name="NAME"></field>
         <value name="VALUE"><shadow type="atom_number"><field name="NUM">0</field></shadow></value>
       </block>
       <block type="var_change">
-        <field name="NAME">predkosc</field>
+        <field name="NAME"></field>
         <value name="DELTA"><shadow type="atom_number"><field name="NUM">1</field></shadow></value>
       </block>
       <block type="var_get">
-        <field name="NAME">predkosc</field>
+        <field name="NAME"></field>
       </block>
     </category>
   </xml>
@@ -844,12 +866,13 @@
     }
   }
 
-  // Nazwa zmiennej: pole tekstowe. Podpowiedź to nazwy już użyte na płótnie.
+  // Nazwy już użyte na płótnie. Puste pole ich nie dopisuje.
+  let mainWorkspace = null;
   function collectVarNames() {
     const seen = Object.create(null);
     const names = [];
-    if (typeof workspace !== 'undefined' && workspace) {
-      workspace.getAllBlocks(false).forEach(function (block) {
+    if (mainWorkspace) {
+      mainWorkspace.getAllBlocks(false).forEach(function (block) {
         if (block.type !== 'var_set' && block.type !== 'var_change' && block.type !== 'var_get') return;
         const field = block.getField('NAME');
         const name = field ? String(field.getValue() || '').trim() : '';
@@ -858,43 +881,181 @@
         names.push(name);
       });
     }
-    if (!seen.predkosc) names.unshift('predkosc');
     return names;
   }
 
+  function showVarMenu(field) {
+    const names = collectVarNames();
+    if (!names.length || !Blockly.Menu || !Blockly.MenuItem || !Blockly.DropDownDiv) return;
+    if (Blockly.WidgetDiv && Blockly.WidgetDiv.hide) Blockly.WidgetDiv.hide();
+    if (Blockly.DropDownDiv.hideWithoutAnimation) Blockly.DropDownDiv.hideWithoutAnimation();
+    else if (Blockly.DropDownDiv.hide) Blockly.DropDownDiv.hide();
+    const menu = new Blockly.Menu();
+    const block = field.getSourceBlock();
+    const current = String(field.getValue() || '').trim();
+    names.forEach(function (name) {
+      const item = new Blockly.MenuItem(name, name);
+      if (block && item.setRightToLeft) item.setRightToLeft(!!block.RTL);
+      if (item.setCheckable) item.setCheckable(true);
+      if (item.setChecked) item.setChecked(name === current);
+      item.onAction(function (menuItem) {
+        field.setValue(menuItem.getValue());
+        Blockly.DropDownDiv.hideIfOwner(field);
+      }, field);
+      menu.addChild(item);
+    });
+    if (Blockly.DropDownDiv.clearContent) Blockly.DropDownDiv.clearContent();
+    const rendered = menu.render(Blockly.DropDownDiv.getContentDiv());
+    rendered.classList.add('blocklyDropdownMenu');
+    Blockly.DropDownDiv.showPositionedByField(field, function () {
+      menu.dispose();
+    });
+    scheduleNudge();
+  }
+
+  function scheduleNudge() {
+    requestAnimationFrame(function () {
+      requestAnimationFrame(nudgeMenuPastToolbox);
+    });
+  }
+
+  function nudgeMenuPastToolbox() {
+    const div = document.querySelector('.blocklyDropDownDiv');
+    const toolbox = document.querySelector('.blocklyToolboxDiv');
+    if (!div || !toolbox || getComputedStyle(div).display === 'none') return;
+    const limit = toolbox.getBoundingClientRect().right + 6;
+    const box = div.getBoundingClientRect();
+    if (box.left >= limit) return;
+    const left = parseFloat(div.style.left);
+    if (Number.isNaN(left)) return;
+    div.style.left = (left + (limit - box.left)) + 'px';
+  }
+
+  function arrowWasClicked(field, event) {
+    if (!field.arrow_ || field.arrow_.style.display === 'none') return false;
+    const point = event && typeof event.clientX === 'number'
+      ? event
+      : (event && event.event && typeof event.event.clientX === 'number' ? event.event : null);
+    if (!point) return false;
+    const box = field.arrow_.getBoundingClientRect();
+    if (!box.width) return false;
+    return point.clientX >= box.left - 8 && point.clientX <= box.right + 8 &&
+      point.clientY >= box.top - 8 && point.clientY <= box.bottom + 8;
+  }
+
+  // ustaw / zmień: wpisujesz nową nazwę, a strzałka podaje te, które już są.
   class FieldVarName extends Blockly.FieldTextInput {
     constructor(value) {
-      super(value || 'predkosc', function (text) {
-        const trimmed = String(text || '').trim().slice(0, 16);
-        return trimmed || null;
+      const initial = value == null ? '' : String(value);
+      super(initial, function (text) {
+        return String(text || '').trim().slice(0, 16);
       });
       if (typeof this.setSpellcheck === 'function') this.setSpellcheck(false);
     }
 
     static fromJson(options) {
-      return new FieldVarName(options && options.text);
+      const text = options && options.text != null ? options.text : '';
+      return new FieldVarName(text);
+    }
+
+    initView() {
+      Blockly.FieldTextInput.prototype.initView.call(this);
+      const constants = this.getConstants();
+      const size = (constants && constants.FIELD_DROPDOWN_SVG_ARROW_SIZE) || 12;
+      const uri = constants && constants.FIELD_DROPDOWN_SVG_ARROW_DATAURI;
+      if (!uri || !this.fieldGroup_) return;
+      const arrow = document.createElementNS('http://www.w3.org/2000/svg', 'image');
+      arrow.setAttribute('class', 'blocklyDropdownArrow');
+      arrow.setAttribute('width', String(size));
+      arrow.setAttribute('height', String(size));
+      arrow.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', uri);
+      arrow.style.display = 'none';
+      this.fieldGroup_.appendChild(arrow);
+      this.arrow_ = arrow;
+    }
+
+    getDisplayText_() {
+      const shown = Blockly.FieldTextInput.prototype.getDisplayText_.call(this);
+      if (String(shown).replace(/\u00a0/g, ' ').trim()) return shown;
+      return '\u00a0\u00a0\u00a0\u00a0';
+    }
+
+    placeArrow_() {
+      if (!this.arrow_) return;
+      const show = collectVarNames().length > 0 && !this.isBeingEdited_;
+      this.arrow_.style.display = show ? '' : 'none';
+      if (!show) return;
+      const constants = this.getConstants();
+      const size = Number(this.arrow_.getAttribute('width')) || constants.FIELD_DROPDOWN_SVG_ARROW_SIZE || 12;
+      const pad = constants.FIELD_BORDER_RECT_X_PADDING;
+      const gap = constants.FIELD_DROPDOWN_SVG_ARROW_PADDING != null
+        ? constants.FIELD_DROPDOWN_SVG_ARROW_PADDING
+        : pad;
+      this.size_.width += size + gap;
+      const textRight = this.size_.width - size - gap - pad;
+      this.arrow_.setAttribute('x', String(textRight + gap));
+      this.arrow_.setAttribute('y', String((this.size_.height - size) / 2));
+      this.positionBorderRect_();
+    }
+
+    updateSize_(margin) {
+      Blockly.FieldTextInput.prototype.updateSize_.call(this, margin);
+      this.placeArrow_();
     }
 
     showEditor_(e, quietInput) {
-      super.showEditor_(e, quietInput);
-      const input = this.htmlInput_;
-      if (!input) return;
-      let list = document.getElementById('atom-var-list');
-      if (!list) {
-        list = document.createElement('datalist');
-        list.id = 'atom-var-list';
-        document.body.appendChild(list);
+      if (arrowWasClicked(this, e)) {
+        showVarMenu(this);
+        return;
       }
-      list.replaceChildren();
-      collectVarNames().forEach(function (name) {
-        const opt = document.createElement('option');
-        opt.value = name;
-        list.appendChild(opt);
-      });
-      input.setAttribute('list', 'atom-var-list');
+      Blockly.FieldTextInput.prototype.showEditor_.call(this, e, quietInput);
     }
   }
   Blockly.fieldRegistry.register('field_var_name', FieldVarName);
+
+  // odczyt: tylko wybór istniejącej nazwy.
+  class FieldVarGet extends Blockly.FieldDropdown {
+    constructor() {
+      super(function () {
+        const names = collectVarNames();
+        if (!names.length) return [['\u00a0\u00a0', '']];
+        return [['\u00a0\u00a0', '']].concat(names.map(function (name) {
+          return [name, name];
+        }));
+      });
+    }
+
+    static fromJson() {
+      return new FieldVarGet();
+    }
+
+    doClassValidation_(value) {
+      if (value == null) return null;
+      return String(value);
+    }
+
+    doValueUpdate_(value) {
+      Blockly.FieldDropdown.prototype.doValueUpdate_.call(this, value);
+      const text = String(value || '');
+      if (!this.selectedOption || this.selectedOption[1] !== text) {
+        this.selectedOption = [text || '\u00a0\u00a0', text];
+      }
+    }
+
+    showEditor_(e) {
+      const names = collectVarNames();
+      if (!names.length) return;
+      if (Blockly.DropDownDiv.hideWithoutAnimation) Blockly.DropDownDiv.hideWithoutAnimation();
+      const saved = this.menuGenerator_;
+      this.menuGenerator_ = names.map(function (name) { return [name, name]; });
+      this.generatedOptions = null;
+      Blockly.FieldDropdown.prototype.showEditor_.call(this, e);
+      scheduleNudge();
+      this.menuGenerator_ = saved;
+      this.generatedOptions = null;
+    }
+  }
+  Blockly.fieldRegistry.register('field_var_get', FieldVarGet);
 
   // =========================================================================
   // Definicje klocków
@@ -1078,7 +1239,7 @@
       type: 'var_set',
       message0: 'ustaw %1 na %2',
       args0: [
-        { type: 'field_var_name', name: 'NAME', text: 'predkosc' },
+        { type: 'field_var_name', name: 'NAME', text: '' },
         { type: 'input_value', name: 'VALUE', check: 'Number' }
       ],
       previousStatement: null,
@@ -1089,7 +1250,7 @@
       type: 'var_change',
       message0: 'zmień %1 o %2',
       args0: [
-        { type: 'field_var_name', name: 'NAME', text: 'predkosc' },
+        { type: 'field_var_name', name: 'NAME', text: '' },
         { type: 'input_value', name: 'DELTA', check: 'Number' }
       ],
       previousStatement: null,
@@ -1099,7 +1260,7 @@
     {
       type: 'var_get',
       message0: 'odczyt %1',
-      args0: [{ type: 'field_var_name', name: 'NAME', text: 'predkosc' }],
+      args0: [{ type: 'field_var_get', name: 'NAME' }],
       output: 'Number',
       colour: C.vars
     }
@@ -1183,6 +1344,21 @@
     }
   });
 
+  mainWorkspace = workspace;
+  workspace.addChangeListener(function (event) {
+    if (!event) return;
+    const type = event.type;
+    if (type !== Blockly.Events.BLOCK_CREATE &&
+        type !== Blockly.Events.BLOCK_DELETE &&
+        type !== Blockly.Events.BLOCK_CHANGE) return;
+    if (type === Blockly.Events.BLOCK_CHANGE && event.element !== 'field') return;
+    workspace.getAllBlocks(false).forEach(function (block) {
+      const field = block.getField('NAME');
+      if (!field || !field.placeArrow_ || field.isBeingEdited_) return;
+      field.forceRerender();
+    });
+  });
+
   // CSS po inject — przebija .zelos-renderer.*.theme .blocklyDropdownText { fill:#fff !important }
   (function injectZelosOverrides() {
     const css = [
@@ -1250,6 +1426,52 @@
       field.imageElement.classList.add('atom-keep-color');
     }
   }
+
+  // Blockly składa czcionkę edytora w pt, a klocek jest w px — stąd wielkie cyfry.
+  // Pole liczby ma własną kopię showEditor_, więc łatka musi trafić w obie klasy.
+  (function matchEditorFont() {
+    function applyEditorFont(field) {
+      const input = field.htmlInput_;
+      if (!input) return;
+      const scale = field.workspace_ && field.workspace_.getAbsoluteScale
+        ? field.workspace_.getAbsoluteScale()
+        : 1;
+      const px = (13 * scale) + 'px';
+      input.style.fontSize = px;
+      input.style.fontWeight = '600';
+      input.style.fontFamily = '"Plus Jakarta Sans", system-ui, sans-serif';
+      if (input.parentElement) input.parentElement.style.fontSize = px;
+    }
+    [Blockly.FieldTextInput, Blockly.FieldNumber].forEach(function (Cls) {
+      const proto = Cls && Cls.prototype;
+      if (!proto) return;
+      if (proto.showEditor_ && !proto.showEditor_.__atomFont) {
+        const origShow = proto.showEditor_;
+        proto.showEditor_ = function (opt_e, opt_quiet) {
+          const result = origShow.call(this, opt_e, opt_quiet);
+          applyEditorFont(this);
+          return result;
+        };
+        proto.showEditor_.__atomFont = true;
+      }
+      if (proto.resizeEditor_ && !proto.resizeEditor_.__atomFont) {
+        const origResize = proto.resizeEditor_;
+        proto.resizeEditor_ = function () {
+          applyEditorFont(this);
+          return origResize.call(this);
+        };
+        proto.resizeEditor_.__atomFont = true;
+      }
+      if (proto.onHtmlInputChange && !proto.onHtmlInputChange.__atomFont) {
+        const origChange = proto.onHtmlInputChange;
+        proto.onHtmlInputChange = function () {
+          origChange.call(this);
+          if (typeof this.resizeEditor_ === 'function') this.resizeEditor_();
+        };
+        proto.onHtmlInputChange.__atomFont = true;
+      }
+    });
+  })();
 
   ['FieldDropdown', 'FieldVariable', 'FieldTextInput', 'FieldNumber'].forEach(function (name) {
     const Cls = Blockly[name];
