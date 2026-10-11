@@ -91,11 +91,12 @@
       --accent-hover: #0f766e;
       /* Odcienie kategorii Scratch 3, rozjaśnione pod ciemny tekst.
          Pętle = Control, Logika = Operators, Wejścia = Sensing,
-         Wyjścia = Motion, Zmienne = Variables. Liczby są osobno. */
+         Wyjścia = Motion, Zmienne = Variables. Liczby są osobno.
+         Wejścia są bardziej cyjanowe niż Sensing, żeby nie zlewały się z Motion. */
       --loops: #ffc857;
       --logic: #8ed18a;
-      --inputs: #7ec8ea;
-      --outputs: #8eb4ff;
+      --inputs: #62d6e8;
+      --outputs: #7eb8ff;
       --math: #c9b6f2;
       --vars: #ffb086;
     }
@@ -536,13 +537,13 @@
       <block type="logic_bool"></block>
     </category>
 
-    <category name="Wejścia" colour="#7ec8ea">
+    <category name="Wejścia" colour="#62d6e8">
       <block type="gamepad_button_pressed"></block>
       <block type="gamepad_axis"></block>
       <block type="atom_button_pressed"></block>
     </category>
 
-    <category name="Wyjścia" colour="#8eb4ff">
+    <category name="Wyjścia" colour="#7eb8ff">
       <block type="motion_set_servo">
         <value name="ANGLE"><shadow type="atom_number"><field name="NUM">90</field></shadow></value>
       </block>
@@ -659,8 +660,8 @@
   const C = {
     loops: '#ffc857',
     logic: '#8ed18a',
-    inputs: '#7ec8ea',
-    outputs: '#8eb4ff',
+    inputs: '#62d6e8',
+    outputs: '#7eb8ff',
     math: '#c9b6f2',
     vars: '#ffb086'
   };
@@ -1044,7 +1045,7 @@
     },
     {
       type: 'math_map',
-      message0: 'MAPUJ %1 z %2 … %3 na %4 … %5',
+      message0: 'MAP %1 z %2 … %3 na %4 … %5',
       args0: [
         { type: 'input_value', name: 'VALUE', check: 'Number' },
         { type: 'input_value', name: 'FROM_LOW', check: 'Number' },
