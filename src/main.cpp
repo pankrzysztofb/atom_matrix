@@ -498,23 +498,6 @@ void pollButton() {
     atomPressed = down && downSince != 0 && (millis() - downSince > 30) && !forgot;
 }
 
-void showSearchingAnimation() {
-    static uint8_t step = 0;
-    static unsigned long lastAnim = 0;
-    if (millis() - lastAnim < 120) return;
-    lastAnim = millis();
-    matrix.clear();
-    const int path[8][2] = {
-        {1, 1}, {2, 1}, {3, 1}, {3, 2}, {3, 3}, {2, 3}, {1, 3}, {1, 2}
-    };
-    int x = path[step % 8][0];
-    int y = path[step % 8][1];
-    matrix.setPixelColor(y * 5 + x, matrix.Color(0, 140, 255));
-    matrix.setPixelColor(12, matrix.Color(0, 10, 40));
-    matrix.show();
-    step++;
-}
-
 void onConnectedController(ControllerPtr ctl) {
     if (myController != nullptr) return;
     myController = ctl;
@@ -628,14 +611,21 @@ void loop() {
     static unsigned long lastLog = 0;
     unsigned long now = millis();
 
+    static bool matrixOff = true;
     if (now - lastTick >= 20) {
         lastTick = now;
         if (now < matrixHoldUntil) {
             // fioletowy błysk po długim wciśnięciu
+            matrixOff = false;
         } else if (!padConnected()) {
             stopMotors();
-            showSearchingAnimation();
+            if (!matrixOff) {
+                matrix.clear();
+                matrix.show();
+                matrixOff = true;
+            }
         } else {
+            matrixOff = false;
             runProgram();
         }
     }
