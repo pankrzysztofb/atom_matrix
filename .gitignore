@@ -20,3 +20,4 @@ Thumbs.db
 .env.*
 *.pem
 credentials.json
+include/wifi_secrets.h

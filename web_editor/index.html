@@ -16,7 +16,7 @@
       font-style: normal;
       font-weight: 500;
       font-display: swap;
-      src: url("fonts/plus-jakarta-sans-latin-ext-500.woff2") format("woff2");
+      src: url("fonts/pjx-500.woff2") format("woff2");
       unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
     }
     @font-face {
@@ -24,7 +24,7 @@
       font-style: normal;
       font-weight: 500;
       font-display: swap;
-      src: url("fonts/plus-jakarta-sans-latin-500.woff2") format("woff2");
+      src: url("fonts/pj-500.woff2") format("woff2");
       unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
     }
     @font-face {
@@ -32,7 +32,7 @@
       font-style: normal;
       font-weight: 600;
       font-display: swap;
-      src: url("fonts/plus-jakarta-sans-latin-ext-600.woff2") format("woff2");
+      src: url("fonts/pjx-600.woff2") format("woff2");
       unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
     }
     @font-face {
@@ -40,7 +40,7 @@
       font-style: normal;
       font-weight: 600;
       font-display: swap;
-      src: url("fonts/plus-jakarta-sans-latin-600.woff2") format("woff2");
+      src: url("fonts/pj-600.woff2") format("woff2");
       unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
     }
     @font-face {
@@ -48,7 +48,7 @@
       font-style: normal;
       font-weight: 700;
       font-display: swap;
-      src: url("fonts/plus-jakarta-sans-latin-ext-700.woff2") format("woff2");
+      src: url("fonts/pjx-700.woff2") format("woff2");
       unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
     }
     @font-face {
@@ -56,7 +56,7 @@
       font-style: normal;
       font-weight: 700;
       font-display: swap;
-      src: url("fonts/plus-jakarta-sans-latin-700.woff2") format("woff2");
+      src: url("fonts/pj-700.woff2") format("woff2");
       unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
     }
     @font-face {
@@ -64,7 +64,7 @@
       font-style: normal;
       font-weight: 800;
       font-display: swap;
-      src: url("fonts/plus-jakarta-sans-latin-ext-800.woff2") format("woff2");
+      src: url("fonts/pjx-800.woff2") format("woff2");
       unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
     }
     @font-face {
@@ -72,7 +72,7 @@
       font-style: normal;
       font-weight: 800;
       font-display: swap;
-      src: url("fonts/plus-jakarta-sans-latin-800.woff2") format("woff2");
+      src: url("fonts/pj-800.woff2") format("woff2");
       unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
     }
 
@@ -89,13 +89,15 @@
       --field-text: #1e293b;
       --accent: #0d9488;
       --accent-hover: #0f766e;
-      --loops: #98cf9e;
-      --logic: #cfc1ea;
-      --math: #5eb4fc;
-      --vars: #f49c9c;
-      --pad: #70d6c9;
-      --motion: #fca868;
-      --matrix: #ba9ee6;
+      /* Odcienie kategorii Scratch 3, rozjaśnione pod ciemny tekst.
+         Pętle = Control, Logika = Operators, Wejścia = Sensing,
+         Wyjścia = Motion, Zmienne = Variables. Liczby są osobno. */
+      --loops: #ffc857;
+      --logic: #8ed18a;
+      --inputs: #7ec8ea;
+      --outputs: #8eb4ff;
+      --math: #c9b6f2;
+      --vars: #ffb086;
     }
 
     * { box-sizing: border-box; }
@@ -162,7 +164,10 @@
       border-radius: 50%;
       background: #34d399;
       box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.18);
+      flex: 0 0 auto;
     }
+    .dot.off { background: #cbd5e1; box-shadow: none; }
+    .dot.wait { background: #f5b942; box-shadow: 0 0 0 3px rgba(245, 185, 66, 0.22); }
     .chip .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: #0f766e; font-weight: 700; }
     .btn {
       border: none;
@@ -437,15 +442,16 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><circle cx="15.5" cy="8.5" r="1.5"/><path d="M9 14h6"/></svg>
         ATOM STUDIO
       </div>
-      <div class="chip">
-        <span class="dot"></span>
-        <span class="mono">atom.local</span>
-        <span style="color:#cbd5e1">|</span>
-        <span>Połączono</span>
+      <div class="chip" id="chipLink" title="Sieć Wi-Fi Atom-Studio">
+        <span class="dot off" id="linkDot"></span>
+        <span id="linkLabel">Atom: szukam…</span>
       </div>
-      <div class="chip chip-hide-sm">
-        <span class="dot"></span>
-        <span>8BitDo Lite 2: Tryb S</span>
+      <div class="chip" id="chipPad" title="Pad i jego bateria">
+        <span class="dot off" id="padDot"></span>
+        <span id="padLabel">pad: —</span>
+      </div>
+      <div class="chip chip-hide-sm" id="chipBat">
+        <span id="batLabel">bateria: —</span>
       </div>
     </div>
     <div class="hud-right">
@@ -463,84 +469,69 @@
   <div id="blocklyDiv"></div>
 
   <xml xmlns="https://developers.google.com/blockly/xml" id="toolbox" style="display:none">
-    <category name="Pętle" colour="#98cf9e">
-      <block type="robot_loop"></block>
-      <block type="robot_setup"></block>
-      <block type="controls_repeat_ext">
-        <value name="TIMES">
-          <shadow type="math_number"><field name="NUM">10</field></shadow>
-        </value>
-      </block>
-      <block type="robot_wait">
-        <value name="SECONDS">
-          <shadow type="math_number"><field name="NUM">1</field></shadow>
+    <category name="Pętle" colour="#ffc857">
+      <block type="robot_while">
+        <value name="COND">
+          <block type="logic_bool"><field name="BOOL">TRUE</field></block>
         </value>
       </block>
     </category>
 
-    <category name="Logika" colour="#cfc1ea">
-      <block type="custom_if"></block>
-      <block type="custom_if_else"></block>
-      <block type="logic_compare"></block>
-      <block type="logic_operation"></block>
-      <block type="logic_negate"></block>
-      <block type="logic_boolean"></block>
+    <category name="Logika" colour="#8ed18a">
+      <block type="logic_if"></block>
+      <block type="logic_if_else"></block>
+      <block type="logic_compare">
+        <value name="A"><shadow type="atom_number"><field name="NUM">0</field></shadow></value>
+        <value name="B"><shadow type="atom_number"><field name="NUM">0</field></shadow></value>
+      </block>
+      <block type="logic_and_or"></block>
+      <block type="logic_not"></block>
+      <block type="logic_bool"></block>
     </category>
 
-    <category name="Pad 8BitDo" colour="#70d6c9">
+    <category name="Wejścia" colour="#7ec8ea">
       <block type="gamepad_button_pressed"></block>
       <block type="gamepad_axis"></block>
-      <block type="gamepad_is_connected"></block>
+      <block type="atom_button_pressed"></block>
     </category>
 
-    <category name="Ruch i Serwa" colour="#fca868">
-      <block type="motion_servo_map">
-        <value name="FROM_LOW"><shadow type="math_number"><field name="NUM">-512</field></shadow></value>
-        <value name="FROM_HIGH"><shadow type="math_number"><field name="NUM">511</field></shadow></value>
-        <value name="TO_LOW"><shadow type="math_number"><field name="NUM">65</field></shadow></value>
-        <value name="TO_HIGH"><shadow type="math_number"><field name="NUM">115</field></shadow></value>
-      </block>
+    <category name="Wyjścia" colour="#8eb4ff">
       <block type="motion_set_servo">
-        <value name="ANGLE">
-          <shadow type="math_number"><field name="NUM">90</field></shadow>
-        </value>
+        <value name="ANGLE"><shadow type="atom_number"><field name="NUM">90</field></shadow></value>
       </block>
       <block type="motion_set_motor">
-        <value name="SPEED">
-          <shadow type="math_number"><field name="NUM">100</field></shadow>
-        </value>
+        <value name="SPEED"><shadow type="atom_number"><field name="NUM">80</field></shadow></value>
       </block>
-      <block type="motion_stop_all"></block>
-    </category>
-
-    <category name="Matryca 5x5" colour="#ba9ee6">
       <block type="atom_matrix_icon"></block>
-      <block type="atom_matrix_animation">
-        <value name="CYCLES">
-          <shadow type="math_number"><field name="NUM">3</field></shadow>
-        </value>
-      </block>
-      <block type="atom_matrix_5x5"></block>
-      <block type="atom_matrix_pixel"></block>
-      <block type="atom_matrix_clear"></block>
     </category>
 
-    <category name="Matematyka" colour="#5eb4fc">
+    <category name="Liczby" colour="#c9b6f2">
+      <block type="atom_number"><field name="NUM">0</field></block>
       <block type="math_map">
-        <value name="FROM_LOW"><shadow type="math_number"><field name="NUM">-512</field></shadow></value>
-        <value name="FROM_HIGH"><shadow type="math_number"><field name="NUM">511</field></shadow></value>
-        <value name="TO_LOW"><shadow type="math_number"><field name="NUM">60</field></shadow></value>
-        <value name="TO_HIGH"><shadow type="math_number"><field name="NUM">120</field></shadow></value>
+        <value name="FROM_LOW"><shadow type="atom_number"><field name="NUM">-512</field></shadow></value>
+        <value name="FROM_HIGH"><shadow type="atom_number"><field name="NUM">511</field></shadow></value>
+        <value name="TO_LOW"><shadow type="atom_number"><field name="NUM">-80</field></shadow></value>
+        <value name="TO_HIGH"><shadow type="atom_number"><field name="NUM">80</field></shadow></value>
       </block>
-      <block type="math_number"></block>
-      <block type="math_arithmetic"></block>
-      <block type="math_random_int">
-        <value name="FROM"><shadow type="math_number"><field name="NUM">1</field></shadow></value>
-        <value name="TO"><shadow type="math_number"><field name="NUM">100</field></shadow></value>
+      <block type="math_op">
+        <value name="A"><shadow type="atom_number"><field name="NUM">0</field></shadow></value>
+        <value name="B"><shadow type="atom_number"><field name="NUM">0</field></shadow></value>
       </block>
     </category>
 
-    <category name="Zmienne" colour="#f49c9c" custom="ATOM_VARIABLES"></category>
+    <category name="Zmienne" colour="#ffb086">
+      <block type="var_set">
+        <field name="NAME">predkosc</field>
+        <value name="VALUE"><shadow type="atom_number"><field name="NUM">0</field></shadow></value>
+      </block>
+      <block type="var_change">
+        <field name="NAME">predkosc</field>
+        <value name="DELTA"><shadow type="atom_number"><field name="NUM">1</field></shadow></value>
+      </block>
+      <block type="var_get">
+        <field name="NAME">predkosc</field>
+      </block>
+    </category>
   </xml>
 
   <div id="jsonModal" class="modal-backdrop" onclick="if(event.target===this)closeJsonModal()">
@@ -564,64 +555,48 @@
 
   <!-- Program startowy (przed <script>, żeby był w DOM przy starcie) -->
   <xml xmlns="https://developers.google.com/blockly/xml" id="starterProgram" style="display:none">
-    <block type="robot_loop" x="40" y="28">
-      <field name="NAME">Napęd i Skręt</field>
-      <field name="ACTIVE">TRUE</field>
+    <block type="robot_while" x="28" y="24">
+      <value name="COND">
+        <block type="logic_bool"><field name="BOOL">TRUE</field></block>
+      </value>
       <statement name="DO">
-        <block type="motion_servo_map">
-          <field name="AXIS">LX</field>
+        <block type="motion_set_motor">
           <field name="CHANNEL">1</field>
-          <value name="FROM_LOW"><shadow type="math_number"><field name="NUM">-512</field></shadow></value>
-          <value name="FROM_HIGH"><shadow type="math_number"><field name="NUM">511</field></shadow></value>
-          <value name="TO_LOW"><shadow type="math_number"><field name="NUM">65</field></shadow></value>
-          <value name="TO_HIGH"><shadow type="math_number"><field name="NUM">115</field></shadow></value>
-          <next>
-            <block type="custom_if_else">
-              <value name="IF0">
-                <block type="gamepad_button_pressed"><field name="BUTTON">R1</field></block>
+          <value name="SPEED">
+            <block type="math_map">
+              <value name="VALUE">
+                <block type="gamepad_axis"><field name="AXIS">L↕</field></block>
               </value>
-              <statement name="DO0">
-                <block type="motion_set_motor">
-                  <field name="CHANNEL">1</field>
-                  <value name="SPEED"><shadow type="math_number"><field name="NUM">100</field></shadow></value>
-                </block>
-              </statement>
-              <statement name="ELSE">
-                <block type="motion_set_motor">
-                  <field name="CHANNEL">1</field>
-                  <value name="SPEED"><shadow type="math_number"><field name="NUM">0</field></shadow></value>
-                </block>
-              </statement>
+              <value name="FROM_LOW"><shadow type="atom_number"><field name="NUM">-512</field></shadow></value>
+              <value name="FROM_HIGH"><shadow type="atom_number"><field name="NUM">511</field></shadow></value>
+              <value name="TO_LOW"><shadow type="atom_number"><field name="NUM">80</field></shadow></value>
+              <value name="TO_HIGH"><shadow type="atom_number"><field name="NUM">-80</field></shadow></value>
             </block>
-          </next>
+          </value>
         </block>
       </statement>
     </block>
-
-    <block type="robot_loop" x="780" y="28">
-      <field name="NAME">HUD i Matryca</field>
-      <field name="ACTIVE">TRUE</field>
+    <block type="robot_while" x="28" y="250">
+      <value name="COND">
+        <block type="logic_bool"><field name="BOOL">TRUE</field></block>
+      </value>
       <statement name="DO">
-        <block type="atom_matrix_5x5">
-          <next>
-            <block type="custom_if_else">
-              <value name="IF0">
-                <block type="gamepad_button_pressed"><field name="BUTTON">A</field></block>
-              </value>
-              <statement name="DO0">
-                <block type="atom_matrix_icon">
-                  <field name="ICON">HEART</field>
-                  <field name="COLOR">RED</field>
-                </block>
-              </statement>
-              <statement name="ELSE">
-                <block type="atom_matrix_icon">
-                  <field name="ICON">ROBOT_EYES</field>
-                  <field name="COLOR">BLUE</field>
-                </block>
-              </statement>
+        <block type="logic_if_else">
+          <value name="COND">
+            <block type="gamepad_button_pressed"><field name="BUTTON">A</field></block>
+          </value>
+          <statement name="DO">
+            <block type="atom_matrix_icon">
+              <field name="ICON">HEART</field>
+              <field name="COLOR">RED</field>
             </block>
-          </next>
+          </statement>
+          <statement name="ELSE">
+            <block type="atom_matrix_icon">
+              <field name="ICON">SMILE</field>
+              <field name="COLOR">GREEN</field>
+            </block>
+          </statement>
         </block>
       </statement>
     </block>
@@ -635,18 +610,15 @@
   // Paleta i stałe
   // =========================================================================
   const C = {
-    loops: '#98cf9e',
-    logic: '#cfc1ea',
-    math: '#5eb4fc',
-    vars: '#f49c9c',
-    pad: '#70d6c9',
-    motion: '#fca868',
-    matrix: '#ba9ee6',
-    stop: '#fca5a5'
+    loops: '#ffc857',
+    logic: '#8ed18a',
+    inputs: '#7ec8ea',
+    outputs: '#8eb4ff',
+    math: '#c9b6f2',
+    vars: '#ffb086'
   };
 
-  const DEFAULT_VAR = 'predkosc';
-  const UPLOAD_URL = 'http://atom.local/api/upload';
+  const ROBOT_HOSTS = ['http://192.168.20.107', 'http://atom.local', 'http://192.168.4.1'];
 
   // Miniatury 5×5 (SVG data-URI) — czytelne dla dziecka, offline
   function matrixIconUri(pixels, on) {
@@ -683,96 +655,138 @@
     return [{ src: matrixIconUri(ICON_PIXELS[key], color), width: 22, height: 22, alt: alt }, key];
   }
 
-  // =========================================================================
-  // Pole piksela matrycy — klik przełącza ■/□, serializacja w XML/JSON
-  // =========================================================================
-  class FieldPixelToggle extends Blockly.FieldLabelSerializable {
+  // Nazwa zmiennej: pole tekstowe. Podpowiedź to nazwy już użyte na płótnie.
+  function collectVarNames() {
+    const seen = Object.create(null);
+    const names = [];
+    if (typeof workspace !== 'undefined' && workspace) {
+      workspace.getAllBlocks(false).forEach(function (block) {
+        if (block.type !== 'var_set' && block.type !== 'var_change' && block.type !== 'var_get') return;
+        const field = block.getField('NAME');
+        const name = field ? String(field.getValue() || '').trim() : '';
+        if (!name || seen[name]) return;
+        seen[name] = true;
+        names.push(name);
+      });
+    }
+    if (!seen.predkosc) names.unshift('predkosc');
+    return names;
+  }
+
+  class FieldVarName extends Blockly.FieldTextInput {
     constructor(value) {
-      super(value || '□', 'atom-matrix-pixel');
-      this.EDITABLE = true;
-      this.SERIALIZABLE = true;
-      this.CURSOR = 'pointer';
+      super(value || 'predkosc', function (text) {
+        const trimmed = String(text || '').trim().slice(0, 16);
+        return trimmed || null;
+      });
+      if (typeof this.setSpellcheck === 'function') this.setSpellcheck(false);
     }
 
-    showEditor_() {
-      const next = this.getValue() === '■' ? '□' : '■';
-      this.setValue(next);
+    static fromJson(options) {
+      return new FieldVarName(options && options.text);
     }
 
-    getText_() {
-      return this.getValue() === '■' ? '■' : '□';
+    showEditor_(e, quietInput) {
+      super.showEditor_(e, quietInput);
+      const input = this.htmlInput_;
+      if (!input) return;
+      let list = document.getElementById('atom-var-list');
+      if (!list) {
+        list = document.createElement('datalist');
+        list.id = 'atom-var-list';
+        document.body.appendChild(list);
+      }
+      list.replaceChildren();
+      collectVarNames().forEach(function (name) {
+        const opt = document.createElement('option');
+        opt.value = name;
+        list.appendChild(opt);
+      });
+      input.setAttribute('list', 'atom-var-list');
     }
   }
-  FieldPixelToggle.fromJson = function (options) {
-    return new FieldPixelToggle(options['text']);
-  };
-  Blockly.fieldRegistry.register('field_pixel_toggle', FieldPixelToggle);
+  Blockly.fieldRegistry.register('field_var_name', FieldVarName);
 
   // =========================================================================
   // Definicje klocków
   // =========================================================================
   Blockly.defineBlocksWithJsonArray([
     {
-      type: 'robot_loop',
-      message0: 'Pętla: %1 włączona: %2 %3 %4',
-      args0: [
-        { type: 'field_input', name: 'NAME', text: 'Napęd i Skręt' },
-        { type: 'field_checkbox', name: 'ACTIVE', checked: true },
-        { type: 'input_dummy' },
-        { type: 'input_statement', name: 'DO' }
-      ],
+      type: 'robot_while',
+      message0: 'WHILE %1',
+      args0: [{ type: 'input_value', name: 'COND', check: 'Boolean' }],
+      message1: '%1',
+      args1: [{ type: 'input_statement', name: 'DO' }],
       colour: C.loops,
-      tooltip: 'Aktywna pętla robota'
+      tooltip: 'Kręci się, dopóki warunek jest prawdziwy'
     },
     {
-      type: 'robot_setup',
-      message0: 'Na starcie %1 %2',
-      args0: [
-        { type: 'input_dummy' },
-        { type: 'input_statement', name: 'DO' }
-      ],
-      colour: C.motion,
-      tooltip: 'Wykonaj raz po starcie'
-    },
-    {
-      type: 'robot_wait',
-      message0: 'Czekaj %1 s',
-      args0: [{ type: 'input_value', name: 'SECONDS', check: 'Number' }],
+      type: 'logic_if',
+      message0: 'IF %1',
+      args0: [{ type: 'input_value', name: 'COND', check: 'Boolean' }],
+      message1: '%1',
+      args1: [{ type: 'input_statement', name: 'DO' }],
       previousStatement: null,
       nextStatement: null,
-      colour: C.loops
+      colour: C.logic
     },
     {
-      type: 'custom_if',
-      message0: 'jeśli %1 to: %2 %3',
-      args0: [
-        { type: 'input_value', name: 'IF0', check: 'Boolean' },
-        { type: 'input_dummy' },
-        { type: 'input_statement', name: 'DO0' }
-      ],
+      type: 'logic_if_else',
+      message0: 'IF %1',
+      args0: [{ type: 'input_value', name: 'COND', check: 'Boolean' }],
+      message1: '%1',
+      args1: [{ type: 'input_statement', name: 'DO' }],
+      message2: 'ELSE %1',
+      args2: [{ type: 'input_statement', name: 'ELSE' }],
       previousStatement: null,
       nextStatement: null,
-      colour: C.logic,
-      tooltip: 'Warunek bez mutatora'
+      colour: C.logic
     },
     {
-      type: 'custom_if_else',
-      message0: 'jeśli %1 to: %2 %3 inaczej: %4 %5',
+      type: 'logic_compare',
+      message0: '%1 %2 %3',
       args0: [
-        { type: 'input_value', name: 'IF0', check: 'Boolean' },
-        { type: 'input_dummy' },
-        { type: 'input_statement', name: 'DO0' },
-        { type: 'input_dummy' },
-        { type: 'input_statement', name: 'ELSE' }
+        { type: 'input_value', name: 'A', check: 'Number' },
+        { type: 'field_dropdown', name: 'OP', options: [['<', '<'], ['>', '>'], ['=', '=']] },
+        { type: 'input_value', name: 'B', check: 'Number' }
       ],
-      previousStatement: null,
-      nextStatement: null,
-      colour: C.logic,
-      tooltip: 'Warunek z gałęzią inaczej'
+      inputsInline: true,
+      output: 'Boolean',
+      colour: C.logic
+    },
+    {
+      type: 'logic_and_or',
+      message0: '%1 %2 %3',
+      args0: [
+        { type: 'input_value', name: 'A', check: 'Boolean' },
+        { type: 'field_dropdown', name: 'OP', options: [['AND', 'AND'], ['OR', 'OR']] },
+        { type: 'input_value', name: 'B', check: 'Boolean' }
+      ],
+      inputsInline: true,
+      output: 'Boolean',
+      colour: C.logic
+    },
+    {
+      type: 'logic_not',
+      message0: 'NOT %1',
+      args0: [{ type: 'input_value', name: 'BOOL', check: 'Boolean' }],
+      output: 'Boolean',
+      colour: C.logic
+    },
+    {
+      type: 'logic_bool',
+      message0: '%1',
+      args0: [{
+        type: 'field_dropdown',
+        name: 'BOOL',
+        options: [['TRUE', 'TRUE'], ['FALSE', 'FALSE']]
+      }],
+      output: 'Boolean',
+      colour: C.logic
     },
     {
       type: 'gamepad_button_pressed',
-      message0: 'Pad przycisk %1 wciśnięty?',
+      message0: 'przycisk %1 wciśnięty?',
       args0: [{
         type: 'field_dropdown',
         name: 'BUTTON',
@@ -783,28 +797,66 @@
         ]
       }],
       output: 'Boolean',
-      colour: C.pad
+      colour: C.inputs
     },
     {
       type: 'gamepad_axis',
-      message0: 'Pad gałka %1',
+      message0: 'gałka %1',
       args0: [{
         type: 'field_dropdown',
         name: 'AXIS',
-        options: [['LX', 'LX'], ['LY', 'LY'], ['RX', 'RX'], ['RY', 'RY']]
+        options: [['L ↔', 'L↔'], ['L ↕', 'L↕'], ['R ↔', 'R↔'], ['R ↕', 'R↕']]
       }],
       output: 'Number',
-      colour: C.pad
+      colour: C.inputs
     },
     {
-      type: 'gamepad_is_connected',
-      message0: 'pad połączony?',
+      type: 'atom_button_pressed',
+      message0: 'przycisk Atoma wciśnięty?',
       output: 'Boolean',
-      colour: C.pad
+      colour: C.inputs
+    },
+    {
+      type: 'motion_set_servo',
+      message0: 'Ustaw serwo %1 kąt %2',
+      args0: [
+        {
+          type: 'field_dropdown',
+          name: 'CHANNEL',
+          options: [['SV1', '1'], ['SV2', '2'], ['SV3', '3'], ['SV4', '4']]
+        },
+        { type: 'input_value', name: 'ANGLE', check: 'Number' }
+      ],
+      previousStatement: null,
+      nextStatement: null,
+      colour: C.outputs
+    },
+    {
+      type: 'motion_set_motor',
+      message0: 'Ustaw silnik %1 moc %2',
+      args0: [
+        {
+          type: 'field_dropdown',
+          name: 'CHANNEL',
+          options: [['M1', '1'], ['M2', '2']]
+        },
+        { type: 'input_value', name: 'SPEED', check: 'Number' }
+      ],
+      previousStatement: null,
+      nextStatement: null,
+      colour: C.outputs,
+      tooltip: 'Moc od -127 do 127. Zero w tej klatce zatrzymuje silnik.'
+    },
+    {
+      type: 'atom_number',
+      message0: '%1',
+      args0: [{ type: 'field_number', name: 'NUM', value: 0 }],
+      output: 'Number',
+      colour: C.math
     },
     {
       type: 'math_map',
-      message0: 'MAPUJ %1 z ( %2 .. %3 ) na ( %4 .. %5 )',
+      message0: 'MAPUJ %1 z %2 … %3 na %4 … %5',
       args0: [
         { type: 'input_value', name: 'VALUE', check: 'Number' },
         { type: 'input_value', name: 'FROM_LOW', check: 'Number' },
@@ -814,122 +866,60 @@
       ],
       inputsInline: true,
       output: 'Number',
+      colour: C.math,
+      tooltip: 'Przelicza liczbę z jednego zakresu na drugi'
+    },
+    {
+      type: 'math_op',
+      message0: '%1 %2 %3',
+      args0: [
+        { type: 'input_value', name: 'A', check: 'Number' },
+        {
+          type: 'field_dropdown',
+          name: 'OP',
+          options: [['+', '+'], ['−', '-'], ['×', '*'], ['÷', '/']]
+        },
+        { type: 'input_value', name: 'B', check: 'Number' }
+      ],
+      inputsInline: true,
+      output: 'Number',
       colour: C.math
     },
     {
-      type: 'motion_servo_map',
-      message0: 'mapuj %1 → %2 z (%3 .. %4) na (%5 .. %6)',
+      type: 'var_set',
+      message0: 'ustaw %1 na %2',
       args0: [
-        {
-          type: 'field_dropdown', name: 'AXIS',
-          options: [['LX', 'LX'], ['LY', 'LY'], ['RX', 'RX'], ['RY', 'RY']]
-        },
-        {
-          type: 'field_dropdown', name: 'CHANNEL',
-          options: [['SV1', '1'], ['SV2', '2'], ['SV3', '3'], ['SV4', '4']]
-        },
-        { type: 'input_value', name: 'FROM_LOW', check: 'Number' },
-        { type: 'input_value', name: 'FROM_HIGH', check: 'Number' },
-        { type: 'input_value', name: 'TO_LOW', check: 'Number' },
-        { type: 'input_value', name: 'TO_HIGH', check: 'Number' }
-      ],
-      inputsInline: true,
-      previousStatement: null,
-      nextStatement: null,
-      colour: C.motion,
-      tooltip: 'Mapowanie gałki na kąt serwa'
-    },
-    {
-      type: 'motion_set_servo',
-      message0: 'Ustaw serwo %1 kąt: %2',
-      args0: [
-        {
-          type: 'field_dropdown', name: 'CHANNEL',
-          options: [['SV1', '1'], ['SV2', '2'], ['SV3', '3'], ['SV4', '4']]
-        },
-        { type: 'input_value', name: 'ANGLE', check: 'Number' }
+        { type: 'field_var_name', name: 'NAME', text: 'predkosc' },
+        { type: 'input_value', name: 'VALUE', check: 'Number' }
       ],
       previousStatement: null,
       nextStatement: null,
-      colour: C.motion
+      colour: C.vars
     },
     {
-      type: 'motion_set_motor',
-      message0: 'Ustaw silnik %1 moc: %2',
+      type: 'var_change',
+      message0: 'zmień %1 o %2',
       args0: [
-        {
-          type: 'field_dropdown', name: 'CHANNEL',
-          options: [['M1', '1'], ['M2', '2']]
-        },
-        { type: 'input_value', name: 'SPEED', check: 'Number' }
+        { type: 'field_var_name', name: 'NAME', text: 'predkosc' },
+        { type: 'input_value', name: 'DELTA', check: 'Number' }
       ],
       previousStatement: null,
       nextStatement: null,
-      colour: C.motion
+      colour: C.vars
     },
     {
-      type: 'motion_stop_all',
-      message0: 'zatrzymaj silniki',
-      previousStatement: null,
-      nextStatement: null,
-      colour: C.stop
-    },
-    {
-      type: 'atom_matrix_animation',
-      message0: 'animacja %1 powtórz: %2',
-      args0: [
-        {
-          type: 'field_dropdown',
-          name: 'ANIMATION',
-          options: [
-            ['BT szukaj', 'BT_SEARCH'],
-            ['Puls serce', 'PULSE_HEART'],
-            ['Mruganie', 'BLINK_EYES'],
-            ['Policyjne', 'POLICE'],
-            ['Awaryjne', 'HAZARD'],
-            ['Kierunek ◀', 'FLOW_LEFT'],
-            ['Kierunek ▶', 'FLOW_RIGHT'],
-            ['Tęcza', 'RAINBOW']
-          ]
-        },
-        { type: 'input_value', name: 'CYCLES', check: 'Number' }
-      ],
-      previousStatement: null,
-      nextStatement: null,
-      colour: C.matrix
-    },
-    {
-      type: 'atom_matrix_pixel',
-      message0: 'piksel X:%1 Y:%2 kolor:%3',
-      args0: [
-        { type: 'field_dropdown', name: 'X', options: [['0','0'],['1','1'],['2','2'],['3','3'],['4','4']] },
-        { type: 'field_dropdown', name: 'Y', options: [['0','0'],['1','1'],['2','2'],['3','3'],['4','4']] },
-        {
-          type: 'field_dropdown', name: 'COLOR',
-          options: [
-            ['zielony', 'GREEN'], ['czerwony', 'RED'], ['niebieski', 'BLUE'],
-            ['żółty', 'YELLOW'], ['fiolet', 'PURPLE'], ['zgaś', 'OFF']
-          ]
-        }
-      ],
-      previousStatement: null,
-      nextStatement: null,
-      colour: C.matrix
-    },
-    {
-      type: 'atom_matrix_clear',
-      message0: 'wyczyść matrycę',
-      previousStatement: null,
-      nextStatement: null,
-      colour: C.matrix
+      type: 'var_get',
+      message0: 'odczyt %1',
+      args0: [{ type: 'field_var_name', name: 'NAME', text: 'predkosc' }],
+      output: 'Number',
+      colour: C.vars
     }
   ]);
 
-  // Klocek ikon z miniaturami SVG w dropdownie
   Blockly.Blocks['atom_matrix_icon'] = {
     init: function () {
       this.appendDummyInput()
-        .appendField('Pokaż kształt')
+        .appendField('Ustaw matrycę')
         .appendField(new Blockly.FieldDropdown([
           iconOption('SMILE', 'Uśmiech', '#16a34a'),
           iconOption('HEART', 'Serce', '#dc2626'),
@@ -957,41 +947,11 @@
         ]), 'COLOR');
       this.setPreviousStatement(true, null);
       this.setNextStatement(true, null);
-      this.setColour(C.matrix);
+      this.setColour(C.outputs);
       this.setTooltip('Gotowy kształt na matrycę 5×5');
     }
   };
 
-  // Interaktywna siatka 5×5
-  Blockly.Blocks['atom_matrix_5x5'] = {
-    init: function () {
-      this.appendDummyInput().appendField('Rysuj na matrycy 5×5');
-
-      const smile = ICON_PIXELS.SMILE.slice();
-      for (let row = 0; row < 5; row++) {
-        const rowInput = this.appendDummyInput('ROW_' + row);
-        for (let col = 0; col < 5; col++) {
-          const idx = row * 5 + col;
-          const ch = smile[idx] ? '■' : '□';
-          const field = new FieldPixelToggle(ch);
-          rowInput.appendField(field, 'PIX_' + idx);
-        }
-      }
-
-      this.setPreviousStatement(true, null);
-      this.setNextStatement(true, null);
-      this.setColour(C.matrix);
-      this.setTooltip('Kliknij kwadrat, aby zapalić lub zgasić piksel');
-    },
-
-    getPixels: function () {
-      const pixels = [];
-      for (let i = 0; i < 25; i++) {
-        pixels.push(this.getFieldValue('PIX_' + i) === '■' ? 1 : 0);
-      }
-      return pixels;
-    }
-  };
 
   // =========================================================================
   // Motyw jasny + inject
@@ -1140,260 +1100,108 @@
   })();
 
   // =========================================================================
-  // Zmienne: zawsze widoczne klocki, domyślna „predkosc”, bez brzydkiego przycisku
+  // Generator JSON — kontrakt dla firmware na Atomie
   // =========================================================================
-  function ensureDefaultVariable(ws) {
-    const map = ws.getVariableMap();
-    // Typ "" = zwykła zmienna skalarna (Blockly 13)
-    if (!map.getVariable(DEFAULT_VAR, '')) {
-      map.createVariable(DEFAULT_VAR, '');
-    }
-  }
-
-  function getVariableByName(ws, name) {
-    return ws.getVariableMap().getVariable(name, '') || null;
-  }
-
-  workspace.registerToolboxCategoryCallback('ATOM_VARIABLES', function (ws) {
-    ensureDefaultVariable(ws);
-    // Bez przycisku „Utwórz zmienną…” — tylko ustaw / zmień / reporter
-    return Blockly.Variables.flyoutCategoryBlocks(ws);
-  });
-
-  // Menu zmiennej: Nowa… + wbudowane Zmień nazwę / Usuń
-  (function patchVariableMenu() {
-    const proto = Blockly.FieldVariable.prototype;
-    const origGetOptions = proto.getOptions;
-    if (!origGetOptions) return;
-
-    proto.getOptions = function (useCache) {
-      const options = origGetOptions.call(this, useCache);
-      const hasCreate = options.some(function (opt) {
-        return opt && (opt[1] === 'CREATE_VARIABLE' || opt[0] === 'Nowa…');
-      });
-      if (!hasCreate) {
-        // Przed RENAME/DELETE
-        let insertAt = options.length;
-        for (let i = 0; i < options.length; i++) {
-          if (options[i] && (options[i][1] === 'RENAME_VARIABLE_ID' || options[i][1] === Blockly.RENAME_VARIABLE_ID)) {
-            insertAt = i;
-            break;
-          }
-        }
-        options.splice(insertAt, 0, ['Nowa…', 'CREATE_VARIABLE']);
-      }
-      return options;
-    };
-
-    const origOnItemSelected = proto.onItemSelected_;
-    proto.onItemSelected_ = function (menu, menuItem) {
-      const value = menuItem.getValue();
-      if (value === 'CREATE_VARIABLE') {
-        const block = this.getSourceBlock();
-        const ws = block && block.workspace;
-        if (!ws) return;
-        const field = this;
-        Blockly.Variables.createVariableButtonHandler(ws, function (name) {
-          if (!name) return;
-          const model = getVariableByName(ws, name);
-          if (model) field.setValue(model.getId());
-        });
-        return;
-      }
-      return origOnItemSelected.call(this, menu, menuItem);
-    };
-  })();
-
-  // =========================================================================
-  // Generator JSON — kontrakt dla C++ na Atomie
-  // =========================================================================
-  // FieldVariable.getValue() zwraca id, a parser C++ potrzebuje nazwy.
-  function variableName(block) {
-    const field = block.getField('VAR');
-    if (!field) return '';
-    if (typeof field.getVariable === 'function' && field.getVariable()) {
-      return field.getVariable().getName();
-    }
-    return typeof field.getText === 'function' ? field.getText() : String(field.getValue() || '');
-  }
-
-  function numFrom(block, inputName, fallback) {
-    const target = block.getInputTargetBlock(inputName);
-    if (!target) return fallback;
-    if (target.type === 'math_number') {
-      return Number(target.getFieldValue('NUM'));
-    }
-    return valueExpr(target);
-  }
-
   function valueExpr(block) {
     if (!block) return null;
     switch (block.type) {
+      case 'atom_number':
       case 'math_number':
         return Number(block.getFieldValue('NUM'));
-      case 'logic_boolean':
-        return block.getFieldValue('BOOL') === 'TRUE';
+      case 'logic_bool':
+        return { type: 'bool', value: block.getFieldValue('BOOL') === 'TRUE' };
       case 'gamepad_axis':
         return { type: 'axis', axis: block.getFieldValue('AXIS') };
       case 'gamepad_button_pressed':
         return { type: 'btn_pressed', btn: block.getFieldValue('BUTTON') };
-      case 'gamepad_is_connected':
-        return { type: 'pad_connected' };
-      case 'variables_get':
-        return { type: 'var', name: variableName(block) };
+      case 'atom_button_pressed':
+        return { type: 'atom_pressed' };
+      case 'var_get':
+        return { type: 'var', name: String(block.getFieldValue('NAME') || '').trim() };
       case 'math_map':
         return {
           type: 'map',
           value: valueExpr(block.getInputTargetBlock('VALUE')),
-          in: [numFrom(block, 'FROM_LOW', 0), numFrom(block, 'FROM_HIGH', 1)],
-          out: [numFrom(block, 'TO_LOW', 0), numFrom(block, 'TO_HIGH', 1)]
+          in: [
+            valueExpr(block.getInputTargetBlock('FROM_LOW')),
+            valueExpr(block.getInputTargetBlock('FROM_HIGH'))
+          ],
+          out: [
+            valueExpr(block.getInputTargetBlock('TO_LOW')),
+            valueExpr(block.getInputTargetBlock('TO_HIGH'))
+          ]
         };
-      case 'math_arithmetic': {
-        const opMap = { ADD: '+', MINUS: '-', MULTIPLY: '*', DIVIDE: '/', POWER: '^' };
+      case 'math_op':
         return {
           type: 'arith',
-          op: opMap[block.getFieldValue('OP')] || block.getFieldValue('OP'),
+          op: block.getFieldValue('OP'),
           a: valueExpr(block.getInputTargetBlock('A')),
           b: valueExpr(block.getInputTargetBlock('B'))
         };
-      }
-      case 'logic_compare': {
-        const opMap = { EQ: '==', NEQ: '!=', LT: '<', LTE: '<=', GT: '>', GTE: '>=' };
+      case 'logic_compare':
         return {
           type: 'compare',
-          op: opMap[block.getFieldValue('OP')] || block.getFieldValue('OP'),
+          op: block.getFieldValue('OP'),
           a: valueExpr(block.getInputTargetBlock('A')),
           b: valueExpr(block.getInputTargetBlock('B'))
         };
-      }
-      case 'logic_operation':
+      case 'logic_and_or':
         return {
           type: 'logic',
           op: block.getFieldValue('OP') === 'OR' ? 'or' : 'and',
           a: valueExpr(block.getInputTargetBlock('A')),
           b: valueExpr(block.getInputTargetBlock('B'))
         };
-      case 'logic_negate':
+      case 'logic_not':
         return { type: 'not', value: valueExpr(block.getInputTargetBlock('BOOL')) };
-      case 'math_random_int':
-        return {
-          type: 'random_int',
-          from: numFrom(block, 'FROM', 0),
-          to: numFrom(block, 'TO', 100)
-        };
       default:
-        return { type: 'unknown', block: block.type };
+        return null;
     }
-  }
-
-  function conditionExpr(block) {
-    const expr = valueExpr(block);
-    if (expr && expr.type === 'btn_pressed') return expr;
-    return expr;
-  }
-
-  function tryServoMapFromSetServo(block) {
-    const angle = block.getInputTargetBlock('ANGLE');
-    if (!angle || angle.type !== 'math_map') return null;
-    const value = angle.getInputTargetBlock('VALUE');
-    if (!value || value.type !== 'gamepad_axis') return null;
-    return {
-      type: 'servo_map',
-      channel: Number(block.getFieldValue('CHANNEL')),
-      axis: value.getFieldValue('AXIS'),
-      in: [numFrom(angle, 'FROM_LOW', -512), numFrom(angle, 'FROM_HIGH', 511)],
-      out: [numFrom(angle, 'TO_LOW', 65), numFrom(angle, 'TO_HIGH', 115)]
-    };
   }
 
   function blockToAction(block) {
     switch (block.type) {
-      case 'motion_servo_map':
-        return {
-          type: 'servo_map',
-          channel: Number(block.getFieldValue('CHANNEL')),
-          axis: block.getFieldValue('AXIS'),
-          in: [numFrom(block, 'FROM_LOW', -512), numFrom(block, 'FROM_HIGH', 511)],
-          out: [numFrom(block, 'TO_LOW', 65), numFrom(block, 'TO_HIGH', 115)]
-        };
-      case 'motion_set_servo': {
-        const mapped = tryServoMapFromSetServo(block);
-        if (mapped) return mapped;
+      case 'motion_set_servo':
         return {
           type: 'servo',
           channel: Number(block.getFieldValue('CHANNEL')),
           angle: valueExpr(block.getInputTargetBlock('ANGLE'))
         };
-      }
       case 'motion_set_motor':
         return {
           type: 'motor',
           channel: Number(block.getFieldValue('CHANNEL')),
           speed: valueExpr(block.getInputTargetBlock('SPEED'))
         };
-      case 'motion_stop_all':
-        return { type: 'motors_stop' };
-      case 'robot_wait':
-        return { type: 'wait', seconds: valueExpr(block.getInputTargetBlock('SECONDS')) };
-      case 'custom_if':
+      case 'logic_if':
         return {
           type: 'if',
-          condition: conditionExpr(block.getInputTargetBlock('IF0')),
-          then: statementsToActions(block.getInputTargetBlock('DO0'))
+          condition: valueExpr(block.getInputTargetBlock('COND')),
+          then: statementsToActions(block.getInputTargetBlock('DO'))
         };
-      case 'custom_if_else':
+      case 'logic_if_else':
         return {
           type: 'if_else',
-          condition: conditionExpr(block.getInputTargetBlock('IF0')),
-          then: statementsToActions(block.getInputTargetBlock('DO0')),
+          condition: valueExpr(block.getInputTargetBlock('COND')),
+          then: statementsToActions(block.getInputTargetBlock('DO')),
           else: statementsToActions(block.getInputTargetBlock('ELSE'))
-        };
-      case 'controls_repeat_ext':
-        return {
-          type: 'repeat',
-          times: valueExpr(block.getInputTargetBlock('TIMES')),
-          actions: statementsToActions(block.getInputTargetBlock('DO'))
         };
       case 'atom_matrix_icon':
         return {
-          type: 'matrix_icon',
+          type: 'matrix',
           icon: block.getFieldValue('ICON'),
           color: block.getFieldValue('COLOR')
         };
-      case 'atom_matrix_animation':
-        return {
-          type: 'matrix_animation',
-          animation: block.getFieldValue('ANIMATION'),
-          cycles: valueExpr(block.getInputTargetBlock('CYCLES'))
-        };
-      case 'atom_matrix_5x5':
-        return {
-          type: 'matrix_pixels',
-          pixels: typeof block.getPixels === 'function'
-            ? block.getPixels()
-            : Array.from({ length: 25 }, function (_, i) {
-                return block.getFieldValue('PIX_' + i) === '■' ? 1 : 0;
-              })
-        };
-      case 'atom_matrix_pixel':
-        return {
-          type: 'matrix_pixel',
-          x: Number(block.getFieldValue('X')),
-          y: Number(block.getFieldValue('Y')),
-          color: block.getFieldValue('COLOR')
-        };
-      case 'atom_matrix_clear':
-        return { type: 'matrix_clear' };
-      case 'variables_set':
+      case 'var_set':
         return {
           type: 'var_set',
-          name: variableName(block),
+          name: String(block.getFieldValue('NAME') || '').trim(),
           value: valueExpr(block.getInputTargetBlock('VALUE'))
         };
-      case 'math_change':
+      case 'var_change':
         return {
           type: 'var_change',
-          name: variableName(block),
+          name: String(block.getFieldValue('NAME') || '').trim(),
           delta: valueExpr(block.getInputTargetBlock('DELTA'))
         };
       default:
@@ -1416,25 +1224,17 @@
 
   function generateRobotPayload() {
     const loops = [];
-    const setup = [];
-    const tops = workspace.getTopBlocks(true);
-
-    tops.forEach(function (block) {
-      if (block.type === 'robot_loop') {
-        loops.push({
-          name: block.getFieldValue('NAME') || 'Pętla',
-          active: block.getFieldValue('ACTIVE') === 'TRUE',
-          actions: statementsToActions(block.getInputTargetBlock('DO'))
-        });
-      } else if (block.type === 'robot_setup') {
-        setup.push.apply(setup, statementsToActions(block.getInputTargetBlock('DO')));
-      }
+    workspace.getTopBlocks(true).forEach(function (block) {
+      if (block.type !== 'robot_while') return;
+      const cond = valueExpr(block.getInputTargetBlock('COND'));
+      loops.push({
+        while: cond == null ? { type: 'bool', value: true } : cond,
+        actions: statementsToActions(block.getInputTargetBlock('DO'))
+      });
     });
-
-    const payload = { loops: loops };
-    if (setup.length) payload.setup = setup;
-    return payload;
+    return { loops: loops };
   }
+
 
   // =========================================================================
   // UI: JSON / Upload / Toast
@@ -1473,26 +1273,87 @@
     if (icon) icon.classList.add('spin');
 
     try {
-      const controller = new AbortController();
-      const timer = setTimeout(function () { controller.abort(); }, 1800);
-      const res = await fetch(UPLOAD_URL, {
+      const res = await robotFetch('/api/upload', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: body,
-        signal: controller.signal
+        body: body
       });
-      clearTimeout(timer);
       if (!res.ok) throw new Error('HTTP ' + res.status);
-      showToast('Program wgrany do Atoma', 'Wysłano ' + body.length + ' B na atom.local');
+      showToast('Program wgrany do Atoma', 'Wysłano ' + body.length + ' B');
+      pollStatus();
     } catch (err) {
       console.info('[Atom Studio] Symulacja uploadu:', payload);
-      showToast('Program przygotowany', payload.loops.length + ' pętle, ' + body.length + ' B — brak sieci, symulacja');
+      showToast('Program przygotowany', 'Brak sieci Atoma — dołącz Wi-Fi Atom-Studio. To tylko symulacja, ' + body.length + ' B');
     } finally {
       if (btn) btn.disabled = false;
       if (label) label.textContent = 'WGRAJ DO ROBOTA';
       if (icon) icon.classList.remove('spin');
     }
   };
+
+  function robotFetch(path, options) {
+    const hosts = [];
+    if (location.protocol === 'http:' && location.hostname !== '127.0.0.1' && location.hostname !== 'localhost') {
+      hosts.push('');
+    }
+    ROBOT_HOSTS.forEach(function (host) {
+      if (hosts.indexOf(host) === -1) hosts.push(host);
+    });
+    const attempts = hosts.map(function (host) {
+      const controller = new AbortController();
+      const timer = setTimeout(function () { controller.abort(); }, 2500);
+      return fetch(host + path, Object.assign({}, options || {}, { signal: controller.signal }))
+        .finally(function () { clearTimeout(timer); });
+    });
+    return Promise.any(attempts);
+  }
+
+  function setDot(id, kind) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.className = kind ? 'dot ' + kind : 'dot';
+  }
+
+  function setHud(data) {
+    const link = document.getElementById('linkLabel');
+    const pad = document.getElementById('padLabel');
+    const bat = document.getElementById('batLabel');
+    if (!data) {
+      setDot('linkDot', 'off');
+      setDot('padDot', 'off');
+      if (link) link.textContent = 'Atom: poza siecią';
+      if (pad) pad.textContent = 'pad: —';
+      if (bat) bat.textContent = 'bateria: —';
+      return;
+    }
+    setDot('linkDot', '');
+    if (link) link.textContent = data.ip ? 'Atom ' + data.ip : 'Atom w sieci';
+    if (data.pad) {
+      setDot('padDot', '');
+      const name = data.model === 'Switch Pro' ? 'Switch PAD' : (data.model || 'pad połączony');
+      const bat = typeof data.padBattery === 'number' ? ' · ' + data.padBattery + '%' : '';
+      if (pad) pad.textContent = name + bat;
+    } else {
+      setDot('padDot', 'wait');
+      if (pad) pad.textContent = 'pad szuka';
+    }
+    if (bat) {
+      bat.textContent = typeof data.voltage === 'number'
+        ? 'bateria: ' + data.voltage.toFixed(2) + ' V'
+        : 'bateria: —';
+    }
+  }
+
+  async function pollStatus() {
+    try {
+      const res = await robotFetch('/api/status');
+      if (!res.ok) throw new Error('status');
+      setHud(await res.json());
+    } catch (err) {
+      setHud(null);
+    }
+  }
+
 
   window.generateRobotPayload = generateRobotPayload;
 
@@ -1503,7 +1364,6 @@
     const holder = document.getElementById('starterProgram');
     if (!holder) return;
     try {
-      ensureDefaultVariable(workspace);
       const dom = Blockly.utils.xml.textToDom(holder.outerHTML);
       Blockly.Xml.domToWorkspace(dom, workspace);
     } catch (err) {
@@ -1513,6 +1373,9 @@
 
   // Po pełnej inicjalizacji inject/toolbox (Blockly 13 VariableMap)
   setTimeout(loadStarterProgram, 0);
+
+  pollStatus();
+  setInterval(pollStatus, 2000);
 
   window.addEventListener('resize', function () {
     Blockly.svgResize(workspace);
