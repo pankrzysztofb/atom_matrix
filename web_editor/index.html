@@ -286,12 +286,59 @@
     }
 
     /* Ciemne, wyśrodkowane strzałki dropdown */
-    .blocklyFieldDropdown image,
     .blocklyDropdownArrow,
     image.blocklyDropdownArrow {
       filter: brightness(0.18) !important;
       opacity: 1 !important;
       transform: translateY(0.5px);
+    }
+    /* Strzałka dropdownu jest ostatnim <image>. Miniatury matrycy i próbek koloru zostają w swoim kolorze. */
+    .blocklyDropdownField > image:not(.atom-keep-color) {
+      filter: brightness(0.18) !important;
+    }
+    .blocklyDropdownField > image.atom-keep-color,
+    .blocklyDropDownDiv img {
+      filter: none !important;
+    }
+
+    .atom-icon-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 72px);
+      gap: 6px;
+      padding: 4px;
+    }
+    .atom-icon-cell {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      width: 72px;
+      height: 74px;
+      margin: 0;
+      padding: 4px 2px 3px;
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      background: #ffffff;
+      cursor: pointer;
+      color: #334155;
+      font-family: "Plus Jakarta Sans", system-ui, sans-serif;
+      font-size: 10px;
+      font-weight: 700;
+      line-height: 1;
+      letter-spacing: -0.01em;
+    }
+    .atom-icon-cell img {
+      width: 44px;
+      height: 44px;
+      display: block;
+      pointer-events: none;
+    }
+    .atom-icon-cell:hover,
+    .atom-icon-cell.is-on {
+      border-color: #7c3aed;
+      background: #f5f3ff;
+      color: #5b21b6;
     }
 
     /* Matryca 5x5 — idealne wyśrodkowanie kwadracików */
@@ -593,7 +640,7 @@
           </statement>
           <statement name="ELSE">
             <block type="atom_matrix_icon">
-              <field name="ICON">SMILE</field>
+              <field name="ICON">CIRCLE</field>
               <field name="COLOR">GREEN</field>
             </block>
           </statement>
@@ -620,39 +667,180 @@
 
   const ROBOT_HOSTS = ['http://192.168.20.107', 'http://atom.local', 'http://192.168.4.1'];
 
-  // Miniatury 5×5 (SVG data-URI) — czytelne dla dziecka, offline
-  function matrixIconUri(pixels, on) {
-    on = on || '#334155';
-    let rects = '';
-    for (let i = 0; i < 25; i++) {
-      if (!pixels[i]) continue;
-      const x = (i % 5) * 4;
-      const y = Math.floor(i / 5) * 4;
-      rects += '<rect x="' + x + '" y="' + y + '" width="3.4" height="3.4" rx="0.6" fill="' + on + '"/>';
+  // Kolory takie jak na diodach Atoma. ink = ciemniejszy odcień, czytelny na białej pastylce.
+  const MATRIX_COLORS = [
+    { id: 'GREEN',  label: 'zielony',   hex: '#00dc28', ink: '#15803d' },
+    { id: 'RED',    label: 'czerwony',  hex: '#ff2a2a', ink: '#dc2626' },
+    { id: 'BLUE',   label: 'niebieski', hex: '#2f6bff', ink: '#1d4ed8' },
+    { id: 'YELLOW', label: 'żółty',     hex: '#ffbe00', ink: '#a16207' },
+    { id: 'PURPLE', label: 'fiolet',    hex: '#aa00ff', ink: '#7e22ce' },
+    { id: 'ORANGE', label: 'pomarańcz', hex: '#ff5a00', ink: '#c2410c' },
+    { id: 'WHITE',  label: 'biały',     hex: '#ffffff', ink: '#64748b' }
+  ];
+
+  function matrixColorById(id) {
+    for (let i = 0; i < MATRIX_COLORS.length; i++) {
+      if (MATRIX_COLORS[i].id === id) return MATRIX_COLORS[i];
     }
-    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 20 20">' +
-      '<rect width="20" height="20" rx="3" fill="#f8fafc" stroke="#e2e8f0"/>' + rects + '</svg>';
-    return 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
+    return MATRIX_COLORS[0];
   }
 
-  const ICON_PIXELS = {
-    SMILE:      [0,1,0,1,0, 0,0,0,0,0, 0,0,0,0,0, 1,0,0,0,1, 0,1,1,1,0],
-    HEART:      [0,1,0,1,0, 1,1,1,1,1, 1,1,1,1,1, 0,1,1,1,0, 0,0,1,0,0],
-    ROBOT_EYES: [0,0,0,0,0, 0,1,0,1,0, 0,0,0,0,0, 1,1,1,1,1, 0,0,0,0,0],
-    SAD:        [0,1,0,1,0, 0,0,0,0,0, 0,0,0,0,0, 0,1,1,1,0, 1,0,0,0,1],
-    ANGRY:      [1,0,0,0,1, 0,1,0,1,0, 0,0,0,0,0, 1,1,1,1,1, 0,0,0,0,0],
-    ARROW_UP:   [0,0,1,0,0, 0,1,1,1,0, 1,0,1,0,1, 0,0,1,0,0, 0,0,1,0,0],
-    ARROW_DOWN: [0,0,1,0,0, 0,0,1,0,0, 1,0,1,0,1, 0,1,1,1,0, 0,0,1,0,0],
-    ARROW_LEFT: [0,0,1,0,0, 0,1,0,0,0, 1,1,1,1,1, 0,1,0,0,0, 0,0,1,0,0],
-    ARROW_RIGHT:[0,0,1,0,0, 0,0,0,1,0, 1,1,1,1,1, 0,0,0,1,0, 0,0,1,0,0],
-    BOLT:       [0,0,1,1,0, 0,1,1,0,0, 1,1,1,1,0, 0,0,1,1,0, 0,1,1,0,0],
-    BATTERY:    [0,1,1,1,0, 1,0,0,0,1, 1,0,1,0,1, 1,0,1,0,1, 1,1,1,1,1],
-    CHECK:      [0,0,0,0,1, 0,0,0,1,0, 1,0,1,0,0, 0,1,0,0,0, 0,0,0,0,0],
-    CROSS:      [1,0,0,0,1, 0,1,0,1,0, 0,0,1,0,0, 0,1,0,1,0, 1,0,0,0,1]
-  };
+  // Miniatura 5×5 na ciemnym tle — zgaszone piksele widać, więc pusta matryca nie jest białą plamą.
+  function matrixIconUri(pixels, on) {
+    on = on || '#00dc28';
+    let rects = '';
+    for (let i = 0; i < 25; i++) {
+      const x = (i % 5) * 4;
+      const y = Math.floor(i / 5) * 4;
+      const fill = pixels[i] ? on : '#334155';
+      rects += '<rect x="' + x + '" y="' + y + '" width="3.35" height="3.35" rx="0.55" fill="' + fill + '"/>';
+    }
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 20 20">' +
+      '<rect width="20" height="20" rx="3" fill="#0f172a"/>' +
+      '<g transform="translate(0.15 0.15)">' + rects + '</g></svg>';
+    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  }
 
-  function iconOption(key, alt, color) {
-    return [{ src: matrixIconUri(ICON_PIXELS[key], color), width: 22, height: 22, alt: alt }, key];
+  const ICON_LIST = [
+    { key: 'EMPTY',       label: 'pusta',   pixels: [0,0,0,0,0, 0,0,0,0,0, 0,0,0,0,0, 0,0,0,0,0, 0,0,0,0,0] },
+    { key: 'HEART',       label: 'serce',   pixels: [0,1,0,1,0, 1,1,1,1,1, 1,1,1,1,1, 0,1,1,1,0, 0,0,1,0,0] },
+    { key: 'CIRCLE',      label: 'kółko',   pixels: [0,1,1,1,0, 1,0,0,0,1, 1,0,0,0,1, 1,0,0,0,1, 0,1,1,1,0] },
+    { key: 'SQUARE',      label: 'kwadrat', pixels: [1,1,1,1,1, 1,0,0,0,1, 1,0,0,0,1, 1,0,0,0,1, 1,1,1,1,1] },
+    { key: 'TRIANGLE',    label: 'trójkąt', pixels: [0,0,1,0,0, 0,1,1,1,0, 0,1,1,1,0, 1,1,1,1,1, 1,1,1,1,1] },
+    { key: 'ARROW_UP',    label: 'góra',    pixels: [0,0,1,0,0, 0,1,1,1,0, 1,0,1,0,1, 0,0,1,0,0, 0,0,1,0,0] },
+    { key: 'ARROW_RIGHT', label: 'prawo',   pixels: [0,0,1,0,0, 0,0,0,1,0, 1,1,1,1,1, 0,0,0,1,0, 0,0,1,0,0] },
+    { key: 'ARROW_DOWN',  label: 'dół',     pixels: [0,0,1,0,0, 0,0,1,0,0, 1,0,1,0,1, 0,1,1,1,0, 0,0,1,0,0] },
+    { key: 'ARROW_LEFT',  label: 'lewo',    pixels: [0,0,1,0,0, 0,1,0,0,0, 1,1,1,1,1, 0,1,0,0,0, 0,0,1,0,0] },
+    { key: 'CHECK',       label: 'OK',      pixels: [0,0,0,0,1, 0,0,0,1,0, 1,0,1,0,0, 0,1,0,0,0, 0,0,0,0,0] },
+    { key: 'CROSS',       label: 'X',       pixels: [1,0,0,0,1, 0,1,0,1,0, 0,0,1,0,0, 0,1,0,1,0, 1,0,0,0,1] }
+  ];
+
+  function iconByKey(key) {
+    for (let i = 0; i < ICON_LIST.length; i++) {
+      if (ICON_LIST[i].key === key) return ICON_LIST[i];
+    }
+    return ICON_LIST[0];
+  }
+
+  function iconOption(key, hex) {
+    const icon = iconByKey(key);
+    return [{ src: matrixIconUri(icon.pixels, hex), width: 28, height: 28, alt: icon.label }, icon.key];
+  }
+
+  function colorOption(color) {
+    const textW = Math.ceil(color.label.length * 7.7);
+    const width = 22 + textW;
+    const swatchStroke = color.id === 'WHITE' ? '#94a3b8' : color.hex;
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + width + '" height="18" viewBox="0 0 ' + width + ' 18">' +
+      '<rect x="0.5" y="2.5" width="13" height="13" rx="3.5" fill="' + color.hex + '" stroke="' + swatchStroke + '" stroke-width="1"/>' +
+      '<text x="18" y="13.4" font-family="Plus Jakarta Sans, ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="700" fill="' + color.ink + '">' +
+      color.label + '</text></svg>';
+    return [{
+      src: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg),
+      width: width,
+      height: 18,
+      alt: color.label
+    }, color.id];
+  }
+
+  function keepFieldImageColor(field) {
+    if (field && field.imageElement) field.imageElement.classList.add('atom-keep-color');
+  }
+
+  class FieldMatrixIcon extends Blockly.FieldDropdown {
+    constructor() {
+      super(function () {
+        return this.iconOptions();
+      });
+    }
+
+    currentHex() {
+      const block = this.sourceBlock_;
+      if (!block) return MATRIX_COLORS[0].hex;
+      const colorField = block.getField('COLOR');
+      return matrixColorById(colorField ? colorField.getValue() : 'GREEN').hex;
+    }
+
+    iconOptions() {
+      const hex = this.currentHex();
+      return ICON_LIST.map(function (icon) {
+        return iconOption(icon.key, hex);
+      });
+    }
+
+    syncColor() {
+      this.generatedOptions = null;
+      const options = this.getOptions(false);
+      const value = this.getValue();
+      for (let i = 0; i < options.length; i++) {
+        if (options[i][1] === value) {
+          this.selectedOption = options[i];
+          break;
+        }
+      }
+      if (this.isInitialized) this.render_();
+      this.forceRerender();
+    }
+
+    render_() {
+      Blockly.FieldDropdown.prototype.render_.call(this);
+      keepFieldImageColor(this);
+    }
+
+    showEditor_() {
+      const hex = this.currentHex();
+      Blockly.DropDownDiv.clearContent();
+      const fresh = Blockly.DropDownDiv.getContentDiv();
+      if (fresh.parentElement) fresh.parentElement.classList.add('atom-icon-popover');
+
+      const grid = document.createElement('div');
+      grid.className = 'atom-icon-grid';
+      const selected = this.getValue();
+      const field = this;
+      ICON_LIST.forEach(function (icon) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'atom-icon-cell' + (icon.key === selected ? ' is-on' : '');
+        btn.title = icon.label;
+        btn.setAttribute('aria-label', icon.label);
+        const img = document.createElement('img');
+        img.alt = '';
+        img.src = matrixIconUri(icon.pixels, hex);
+        const caption = document.createElement('span');
+        caption.textContent = icon.label;
+        btn.appendChild(img);
+        btn.appendChild(caption);
+        btn.addEventListener('pointerdown', function (ev) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          field.setValue(icon.key);
+          Blockly.DropDownDiv.hideIfOwner(field);
+        });
+        grid.appendChild(btn);
+      });
+      fresh.appendChild(grid);
+      this.syncColor();
+      Blockly.DropDownDiv.showPositionedByField(this, function () {});
+    }
+  }
+
+  class FieldMatrixColor extends Blockly.FieldDropdown {
+    constructor() {
+      super(MATRIX_COLORS.map(colorOption));
+    }
+
+    doValueUpdate_(newValue) {
+      Blockly.FieldDropdown.prototype.doValueUpdate_.call(this, newValue);
+      const block = this.sourceBlock_;
+      if (!block) return;
+      const icon = block.getField('ICON');
+      if (icon && typeof icon.syncColor === 'function') icon.syncColor();
+    }
+
+    render_() {
+      Blockly.FieldDropdown.prototype.render_.call(this);
+      keepFieldImageColor(this);
+    }
   }
 
   // Nazwa zmiennej: pole tekstowe. Podpowiedź to nazwy już użyte na płótnie.
@@ -920,35 +1108,15 @@
     init: function () {
       this.appendDummyInput()
         .appendField('Ustaw matrycę')
-        .appendField(new Blockly.FieldDropdown([
-          iconOption('SMILE', 'Uśmiech', '#16a34a'),
-          iconOption('HEART', 'Serce', '#dc2626'),
-          iconOption('ROBOT_EYES', 'Oczy', '#2563eb'),
-          iconOption('SAD', 'Smutek', '#2563eb'),
-          iconOption('ANGRY', 'Złość', '#ea580c'),
-          iconOption('ARROW_UP', 'Góra', '#0f766e'),
-          iconOption('ARROW_DOWN', 'Dół', '#0f766e'),
-          iconOption('ARROW_LEFT', 'Lewo', '#0f766e'),
-          iconOption('ARROW_RIGHT', 'Prawo', '#0f766e'),
-          iconOption('BOLT', 'Błyskawica', '#ca8a04'),
-          iconOption('BATTERY', 'Bateria', '#16a34a'),
-          iconOption('CHECK', 'OK', '#16a34a'),
-          iconOption('CROSS', 'Stop', '#dc2626')
-        ]), 'ICON')
+        .appendField(new FieldMatrixIcon(), 'ICON')
         .appendField('kolor')
-        .appendField(new Blockly.FieldDropdown([
-          ['zielony', 'GREEN'],
-          ['czerwony', 'RED'],
-          ['niebieski', 'BLUE'],
-          ['żółty', 'YELLOW'],
-          ['fiolet', 'PURPLE'],
-          ['pomarańcz', 'ORANGE'],
-          ['biały', 'WHITE']
-        ]), 'COLOR');
+        .appendField(new FieldMatrixColor(), 'COLOR');
       this.setPreviousStatement(true, null);
       this.setNextStatement(true, null);
       this.setColour(C.outputs);
       this.setTooltip('Gotowy kształt na matrycę 5×5');
+      this.setFieldValue('HEART', 'ICON');
+      this.setFieldValue('GREEN', 'COLOR');
     }
   };
 
@@ -1030,10 +1198,11 @@
       '.zelos-renderer.atompastel-theme .blocklyDropdownRect',
       '{fill:#ffffff!important;stroke:#cbd5e1!important}',
 
-      '.zelos-renderer.atompastel-theme .blocklyFieldDropdown image,',
-      '.zelos-renderer.atompastel-theme .blocklyDropdownArrow,',
-      '.zelos-renderer.atompastel-theme image.blocklyDropdownArrow',
+      '.zelos-renderer.atompastel-theme .blocklyDropdownField > image:not(.atom-keep-color)',
       '{filter:brightness(0.18)!important;opacity:1!important}',
+      '.zelos-renderer.atompastel-theme .blocklyDropdownField > image.atom-keep-color,',
+      '.blocklyDropDownDiv img',
+      '{filter:none!important}',
 
       '.blocklyDropDownDiv{background:#ffffff!important;border-color:#cbd5e1!important}',
       '.blocklyDropDownDiv .blocklyDropDownArrow{display:none!important}',
@@ -1075,8 +1244,9 @@
       field.arrow.style.fill = '#1e293b';
       field.arrow.style.filter = 'brightness(0.18)';
     }
-    if (field.imageElement_) {
-      field.imageElement_.style.filter = 'brightness(0.18)';
+    if (field.imageElement && field.imageElement.classList.contains('atom-keep-color')) {
+      field.imageElement.style.filter = 'none';
+      field.imageElement.classList.add('atom-keep-color');
     }
   }
 
