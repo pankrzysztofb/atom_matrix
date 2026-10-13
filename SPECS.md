@@ -49,6 +49,7 @@ Pad i przycisk Atoma w jednej szufladzie.
 - **przycisk wciśnięty?** — A B X Y, R1 L1 R2 L2, ▲ ▼ ◀ ▶
 - **gałka** — L ↔, L ↕, R ↔, R ↕
 - **przycisk Atoma wciśnięty?** — przycisk pod matrycą
+- **pad podłączony** — TRUE, gdy pad jest połączony. WHILE z tym klockiem chodzi tylko wtedy. Inne pętle chodzą także bez pada.
 
 ### Wyjścia
 
@@ -113,7 +114,7 @@ Gałka w MAPUJ zapisuje się jako oś `L↔`, `L↕`, `R↔` albo `R↕`. Kszta�
 
 ## Poza pierwszą wersją
 
-Świadomie nie ma tych klocków: pętla z nazwą i ptaszkiem, „na starcie”, „czekaj”, „powtórz N razy”, „pad połączony?” jako klocek, „zatrzymaj silniki”, osobne „mapuj gałkę na serwo”, losowa liczba, pojedynczy piksel X Y, gotowe animacje.
+Świadomie nie ma tych klocków: pętla z nazwą i ptaszkiem, „na starcie”, „czekaj”, „powtórz N razy”, „zatrzymaj silniki”, osobne „mapuj gałkę na serwo”, losowa liczba, pojedynczy piksel X Y, gotowe animacje.
 
 ### Sprzęt, który już jest, a edytor go nie używa
 

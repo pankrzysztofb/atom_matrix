@@ -8,6 +8,7 @@
 #include <WebServer.h>
 #include <WiFi.h>
 #include <Wire.h>
+#include "esp_coexist.h"
 
 #if __has_include("wifi_secrets.h")
 #include "wifi_secrets.h"
@@ -19,7 +20,7 @@
 
 /* Atom Studio — M5Atom Matrix v1.1 na Atomic Motion v1.2.
  * Program z edytora przychodzi jako JSON (POST /api/upload).
- * Kilka pętli WHILE wykonuje się na zmianę, raz na klatkę.
+ * Kilka pętli WHILE wykonuje się na zmianę, raz na klatkę, także bez pada.
  * Silnik bez komendy w tej klatce staje. Serwo trzyma ostatni kąt.
  */
 
@@ -91,6 +92,7 @@ struct IconDef {
 
 static const IconDef ICONS[] = {
     {"EMPTY", {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}},
+    {"DOT", {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}},
     {"HEART", {0, 1, 0, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 0, 0, 0, 1, 0, 0}},
     {"CIRCLE", {0, 1, 1, 1, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 1, 1, 0, 0, 0, 1, 0, 1, 1, 1, 0}},
     {"SQUARE", {1, 1, 1, 1, 1, 1, 0, 0, 0, 1, 1, 0, 0, 0, 1, 1, 0, 0, 0, 1, 1, 1, 1, 1, 1}},
@@ -311,6 +313,7 @@ bool truthOf(JsonVariant v) {
     if (!strcmp(type, "bool")) return o["value"] | false;
     if (!strcmp(type, "btn_pressed")) return buttonOf(o["btn"] | "");
     if (!strcmp(type, "atom_pressed")) return atomPressed;
+    if (!strcmp(type, "pad_connected")) return padConnected();
     if (!strcmp(type, "not")) return !truthOf(o["value"]);
     if (!strcmp(type, "logic")) {
         bool a = truthOf(o["a"]);
@@ -446,6 +449,13 @@ void handleUpload() {
     sendJson(200, "{\"ok\":true}");
 }
 
+void handleProgram() {
+    String body;
+    serializeJson(program, body);
+    if (!body.length()) body = "{\"loops\":[]}";
+    sendJson(200, body);
+}
+
 void handleOptions() {
     addCors();
     server.send(204);
@@ -519,7 +529,7 @@ void setup() {
 
     pinMode(BUTTON_PIN, INPUT);
     matrix.begin();
-    matrix.setBrightness(20);
+    matrix.setBrightness(26); // 10% z 255
     matrix.clear();
     matrix.show();
 
@@ -543,6 +553,8 @@ void setup() {
 
     WiFi.mode(WIFI_AP_STA);
     WiFi.setSleep(true);
+    // Skanowanie pada przegrywa z Wi-Fi. Dopóki pada nie ma, radio oddaje więcej czasu Bluetooth.
+    esp_coex_preference_set(ESP_COEX_PREFER_BT);
     WiFi.setAutoReconnect(true);
     WiFi.setHostname("atom");
     WiFi.softAP(AP_SSID);
@@ -561,6 +573,8 @@ void setup() {
     server.on("/api/status", HTTP_OPTIONS, handleOptions);
     server.on("/api/upload", HTTP_POST, handleUpload);
     server.on("/api/upload", HTTP_OPTIONS, handleOptions);
+    server.on("/api/program", HTTP_GET, handleProgram);
+    server.on("/api/program", HTTP_OPTIONS, handleOptions);
     server.on("/", HTTP_GET, handleEditorRoot);
     if (editorOk) server.serveStatic("/", LittleFS, "/");
     server.begin();
@@ -600,8 +614,15 @@ void loop() {
 
     static bool sawPadData = false;
     static unsigned long lastDiscover = 0;
-    if (padConnected() && myController->hasData()) sawPadData = true;
-    if (!padConnected() && millis() - lastDiscover > 4000) {
+    static bool radioForPad = false;
+    bool connected = padConnected();
+    if (connected && myController->hasData()) sawPadData = true;
+    if (connected != radioForPad) {
+        radioForPad = connected;
+        esp_coex_preference_set(connected ? ESP_COEX_PREFER_BALANCE : ESP_COEX_PREFER_BT);
+    }
+    // Ponowne włączenie skanowania restartuje inquiry. Za często urywa parowanie w połowie.
+    if (!connected && millis() - lastDiscover > 20000) {
         lastDiscover = millis();
         BP32.enableNewBluetoothConnections(true);
     }
@@ -611,23 +632,10 @@ void loop() {
     static unsigned long lastLog = 0;
     unsigned long now = millis();
 
-    static bool matrixOff = true;
     if (now - lastTick >= 20) {
         lastTick = now;
-        if (now < matrixHoldUntil) {
-            // fioletowy błysk po długim wciśnięciu
-            matrixOff = false;
-        } else if (!padConnected()) {
-            stopMotors();
-            if (!matrixOff) {
-                matrix.clear();
-                matrix.show();
-                matrixOff = true;
-            }
-        } else {
-            matrixOff = false;
-            runProgram();
-        }
+        // Długie wciśnięcie trzyma fioletowy błysk. Inaczej pętle chodzą także bez pada.
+        if (now >= matrixHoldUntil) runProgram();
     }
     if (now - lastVolt >= 1000) {
         lastVolt = now;

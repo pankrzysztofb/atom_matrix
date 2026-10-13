@@ -206,7 +206,6 @@
     .btn-primary svg.spin { animation: atom-spin 0.7s linear infinite; }
     @keyframes atom-spin { to { transform: rotate(360deg); } }
     @media (max-width: 720px) {
-      .chip-hide-sm { display: none; }
       .btn { padding: 9px 11px; }
     }
 
@@ -642,16 +641,13 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><circle cx="15.5" cy="8.5" r="1.5"/><path d="M9 14h6"/></svg>
         ATOM STUDIO
       </div>
-      <div class="chip" id="chipLink" title="Sieć Wi-Fi Atom-Studio">
+      <div class="chip" id="chipLink" title="Atom w sieci. Napięcie baterii i szacowany procent ogniwa 3,7 V (puste około 3,3 V, pełne 4,2 V).">
         <span class="dot off" id="linkDot"></span>
         <span id="linkLabel">Atom: szukam…</span>
       </div>
       <div class="chip" id="chipPad" title="Pad i jego bateria">
         <span class="dot off" id="padDot"></span>
         <span id="padLabel">pad: —</span>
-      </div>
-      <div class="chip chip-hide-sm" id="chipBat">
-        <span id="batLabel">bateria: —</span>
       </div>
     </div>
     <div class="hud-right">
@@ -693,6 +689,7 @@
       <block type="gamepad_button_pressed"></block>
       <block type="gamepad_axis"></block>
       <block type="atom_button_pressed"></block>
+      <block type="pad_connected"></block>
     </category>
 
     <category name="Wyjścia" colour="#7eb8ff">
@@ -856,6 +853,7 @@
 
   const ICON_LIST = [
     { key: 'EMPTY',       label: 'pusta',   pixels: [0,0,0,0,0, 0,0,0,0,0, 0,0,0,0,0, 0,0,0,0,0, 0,0,0,0,0] },
+    { key: 'DOT',         label: 'kropka',  pixels: [0,0,0,0,0, 0,0,0,0,0, 0,0,1,0,0, 0,0,0,0,0, 0,0,0,0,0] },
     { key: 'HEART',       label: 'serce',   pixels: [0,1,0,1,0, 1,1,1,1,1, 1,1,1,1,1, 0,1,1,1,0, 0,0,1,0,0] },
     { key: 'CIRCLE',      label: 'kółko',   pixels: [0,1,1,1,0, 1,0,0,0,1, 1,0,0,0,1, 1,0,0,0,1, 0,1,1,1,0] },
     { key: 'SQUARE',      label: 'kwadrat', pixels: [1,1,1,1,1, 1,0,0,0,1, 1,0,0,0,1, 1,0,0,0,1, 1,1,1,1,1] },
@@ -1219,6 +1217,12 @@
       lead: 'TRUE, gdy wciśnięty przycisk pod matrycą. FALSE, gdy puszczony.',
       note: 'Przytrzymanie około 2,5 s kasuje sparowane pady. Matryca miga na fioletowo i w tym czasie klocek nie jest TRUE.'
     },
+    pad_connected: {
+      kicker: 'Wejście',
+      title: 'Pad podłączony',
+      lead: 'TRUE, gdy pad 8BitDo jest połączony. FALSE, gdy nie.',
+      note: 'Włóż ten klocek w WHILE, a ta pętla ruszy tylko z padem. WHILE TRUE chodzi także bez niego.'
+    },
     servo: {
       kicker: 'Wyjście',
       title: 'Serwo',
@@ -1339,6 +1343,31 @@
   }
   Blockly.fieldRegistry.register('field_help', FieldHelp);
 
+  function glyphUri(body) {
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#0f172a" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + body + '</svg>';
+    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  }
+
+  // Kreska, nie emoji: matryca 3×3 w ramce to Atom, sylwetka pada to wejścia z kontrolera.
+  const GLYPH_ATOM = glyphUri(
+    '<rect x="3.2" y="3.2" width="17.6" height="17.6" rx="4"/>' +
+    '<g fill="#0f172a" stroke="none">' +
+    '<circle cx="8.2" cy="8.2" r="1.15"/><circle cx="12" cy="8.2" r="1.15"/><circle cx="15.8" cy="8.2" r="1.15"/>' +
+    '<circle cx="8.2" cy="12" r="1.15"/><circle cx="12" cy="12" r="1.15"/><circle cx="15.8" cy="12" r="1.15"/>' +
+    '<circle cx="8.2" cy="15.8" r="1.15"/><circle cx="12" cy="15.8" r="1.15"/><circle cx="15.8" cy="15.8" r="1.15"/>' +
+    '</g>'
+  );
+  const GLYPH_PAD = glyphUri(
+    '<path d="M17.3 6H6.7a3.6 3.6 0 0 0-3.6 3.2C3 10.2 2.6 14.4 2.6 15.6a2.6 2.6 0 0 0 2.6 2.6c.9 0 1.3-.4 1.8-.9l1.2-1.2a1.8 1.8 0 0 1 1.3-.5h5c.5 0 1 .2 1.3.5l1.2 1.2c.5.5.9.9 1.8.9a2.6 2.6 0 0 0 2.6-2.6c0-1.2-.4-5.4-.5-6.4A3.6 3.6 0 0 0 17.3 6z"/>' +
+    '<path d="M7.2 12.2h3"/><path d="M8.7 10.7v3"/>' +
+    '<circle cx="15.2" cy="13.1" r="0.85" fill="#0f172a" stroke="none"/>' +
+    '<circle cx="17.2" cy="11.1" r="0.85" fill="#0f172a" stroke="none"/>'
+  );
+
+  function glyphField(src, alt) {
+    return { type: 'field_image', src: src, width: 18, height: 18, alt: alt };
+  }
+
   // =========================================================================
   // Definicje klocków
   // =========================================================================
@@ -1418,8 +1447,8 @@
     },
     {
       type: 'gamepad_button_pressed',
-      message0: 'przycisk %1 wciśnięty? %2',
-      args0: [{
+      message0: '%1 przycisk %2 wciśnięty? %3',
+      args0: [glyphField(GLYPH_PAD, 'pad'), {
         type: 'field_dropdown',
         name: 'BUTTON',
         options: [
@@ -1433,8 +1462,8 @@
     },
     {
       type: 'gamepad_axis',
-      message0: 'gałka %1 %2',
-      args0: [{
+      message0: '%1 gałka %2 %3',
+      args0: [glyphField(GLYPH_PAD, 'pad'), {
         type: 'field_dropdown',
         name: 'AXIS',
         options: [['L ↔', 'L↔'], ['L ↕', 'L↕'], ['R ↔', 'R↔'], ['R ↕', 'R↕']]
@@ -1444,8 +1473,21 @@
     },
     {
       type: 'atom_button_pressed',
-      message0: 'przycisk Atoma wciśnięty? %1',
-      args0: [{ type: 'field_help', name: 'HELP', topic: 'atom_button' }],
+      message0: '%1 przycisk Atoma wciśnięty? %2',
+      args0: [
+        glyphField(GLYPH_ATOM, 'Atom'),
+        { type: 'field_help', name: 'HELP', topic: 'atom_button' }
+      ],
+      output: 'Boolean',
+      colour: C.inputs
+    },
+    {
+      type: 'pad_connected',
+      message0: '%1 pad podłączony %2',
+      args0: [
+        glyphField(GLYPH_PAD, 'pad'),
+        { type: 'field_help', name: 'HELP', topic: 'pad_connected' }
+      ],
       output: 'Boolean',
       colour: C.inputs
     },
@@ -1802,6 +1844,8 @@
         return { type: 'btn_pressed', btn: block.getFieldValue('BUTTON') };
       case 'atom_button_pressed':
         return { type: 'atom_pressed' };
+      case 'pad_connected':
+        return { type: 'pad_connected' };
       case 'var_get':
         return { type: 'var', name: String(block.getFieldValue('NAME') || '').trim() };
       case 'math_map':
@@ -2000,20 +2044,49 @@
     el.className = kind ? 'dot ' + kind : 'dot';
   }
 
+  // Krzywa spoczynkowa jednego ogniwa Li-ion. To szacunek z napięcia, nie licznik energii.
+  function cellPercent(volts) {
+    const curve = [
+      [4.20, 100], [4.15, 95], [4.11, 90], [4.05, 80], [3.97, 70],
+      [3.90, 60], [3.84, 50], [3.80, 40], [3.76, 30], [3.70, 20],
+      [3.60, 10], [3.30, 0]
+    ];
+    if (volts >= curve[0][0]) return 100;
+    if (volts <= curve[curve.length - 1][0]) return 0;
+    for (let i = 0; i < curve.length - 1; i++) {
+      const hi = curve[i];
+      const lo = curve[i + 1];
+      if (volts <= hi[0] && volts >= lo[0]) {
+        const t = (volts - lo[0]) / (hi[0] - lo[0]);
+        return Math.round(lo[1] + t * (hi[1] - lo[1]));
+      }
+    }
+    return 0;
+  }
+
+  function atomStatusText(data) {
+    let text = 'Atom';
+    if (typeof data.voltage === 'number') {
+      text += ' · ' + data.voltage.toFixed(2) + ' V';
+      if (data.voltage >= 3.0 && data.voltage <= 4.4) {
+        text += ' · ~' + cellPercent(data.voltage) + '%';
+      }
+    }
+    return text;
+  }
+
   function setHud(data) {
     const link = document.getElementById('linkLabel');
     const pad = document.getElementById('padLabel');
-    const bat = document.getElementById('batLabel');
     if (!data) {
       setDot('linkDot', 'off');
       setDot('padDot', 'off');
       if (link) link.textContent = 'Atom: poza siecią';
       if (pad) pad.textContent = 'pad: —';
-      if (bat) bat.textContent = 'bateria: —';
       return;
     }
     setDot('linkDot', '');
-    if (link) link.textContent = data.ip ? 'Atom ' + data.ip : 'Atom w sieci';
+    if (link) link.textContent = atomStatusText(data);
     if (data.pad) {
       setDot('padDot', '');
       const name = data.model === 'Switch Pro' ? 'Switch PAD' : (data.model || 'pad połączony');
@@ -2022,11 +2095,6 @@
     } else {
       setDot('padDot', 'wait');
       if (pad) pad.textContent = 'pad szuka';
-    }
-    if (bat) {
-      bat.textContent = typeof data.voltage === 'number'
-        ? 'bateria: ' + data.voltage.toFixed(2) + ' V'
-        : 'bateria: —';
     }
   }
 
@@ -2057,8 +2125,210 @@
     }
   }
 
-  // Po pełnej inicjalizacji inject/toolbox (Blockly 13 VariableMap)
-  setTimeout(loadStarterProgram, 0);
+  function freshBlock(type, fields) {
+    const block = workspace.newBlock(type);
+    if (fields) {
+      Object.keys(fields).forEach(function (name) {
+        block.setFieldValue(fields[name], name);
+      });
+    }
+    block.initSvg();
+    return block;
+  }
+
+  function plugValue(parent, inputName, expr) {
+    const child = exprToBlock(expr);
+    const input = parent.getInput(inputName);
+    if (!child) return;
+    if (input && input.connection && child.outputConnection) {
+      input.connection.connect(child.outputConnection);
+    }
+    if (!child.outputConnection || !child.outputConnection.isConnected()) child.dispose(false);
+  }
+
+  function chainBlocks(blocks) {
+    const list = blocks.filter(Boolean);
+    for (let i = 1; i < list.length; i++) {
+      if (list[i - 1].nextConnection && list[i].previousConnection) {
+        list[i - 1].nextConnection.connect(list[i].previousConnection);
+      }
+    }
+    return list[0] || null;
+  }
+
+  function exprToBlock(expr) {
+    if (expr == null) return null;
+    if (typeof expr === 'number') {
+      return freshBlock('atom_number', { NUM: String(expr) });
+    }
+    if (typeof expr !== 'object' || !expr.type) return null;
+    switch (expr.type) {
+      case 'number':
+        return freshBlock('atom_number', { NUM: String(expr.value == null ? 0 : expr.value) });
+      case 'bool':
+        return freshBlock('logic_bool', { BOOL: expr.value ? 'TRUE' : 'FALSE' });
+      case 'axis':
+        return freshBlock('gamepad_axis', { AXIS: expr.axis || 'L↕' });
+      case 'btn_pressed':
+        return freshBlock('gamepad_button_pressed', { BUTTON: expr.btn || 'A' });
+      case 'atom_pressed':
+        return freshBlock('atom_button_pressed');
+      case 'pad_connected':
+        return freshBlock('pad_connected');
+      case 'var':
+        return freshBlock('var_get', { NAME: expr.name || '' });
+      case 'map': {
+        const block = freshBlock('math_map');
+        plugValue(block, 'VALUE', expr.value);
+        const inn = expr.in || [];
+        const out = expr.out || [];
+        plugValue(block, 'FROM_LOW', inn[0]);
+        plugValue(block, 'FROM_HIGH', inn[1]);
+        plugValue(block, 'TO_LOW', out[0]);
+        plugValue(block, 'TO_HIGH', out[1]);
+        return block;
+      }
+      case 'arith': {
+        const block = freshBlock('math_op', { OP: expr.op || '+' });
+        plugValue(block, 'A', expr.a);
+        plugValue(block, 'B', expr.b);
+        return block;
+      }
+      case 'compare': {
+        const block = freshBlock('logic_compare', { OP: expr.op || '=' });
+        plugValue(block, 'A', expr.a);
+        plugValue(block, 'B', expr.b);
+        return block;
+      }
+      case 'logic': {
+        const block = freshBlock('logic_and_or', { OP: expr.op === 'or' ? 'OR' : 'AND' });
+        plugValue(block, 'A', expr.a);
+        plugValue(block, 'B', expr.b);
+        return block;
+      }
+      case 'not': {
+        const block = freshBlock('logic_not');
+        plugValue(block, 'BOOL', expr.value);
+        return block;
+      }
+      default:
+        return null;
+    }
+  }
+
+  function actionToBlock(action) {
+    if (!action || !action.type) return null;
+    switch (action.type) {
+      case 'servo': {
+        const block = freshBlock('motion_set_servo', { CHANNEL: String(action.channel || 1) });
+        plugValue(block, 'ANGLE', action.angle);
+        return block;
+      }
+      case 'motor': {
+        const block = freshBlock('motion_set_motor', { CHANNEL: String(action.channel || 1) });
+        plugValue(block, 'SPEED', action.speed);
+        return block;
+      }
+      case 'if': {
+        const block = freshBlock('logic_if');
+        plugValue(block, 'COND', action.condition);
+        const body = actionsToChain(action.then || []);
+        const input = block.getInput('DO');
+        if (body && input && input.connection) input.connection.connect(body.previousConnection);
+        return block;
+      }
+      case 'if_else': {
+        const block = freshBlock('logic_if_else');
+        plugValue(block, 'COND', action.condition);
+        const thenBody = actionsToChain(action.then || []);
+        const elseBody = actionsToChain(action.else || []);
+        const thenInput = block.getInput('DO');
+        const elseInput = block.getInput('ELSE');
+        if (thenBody && thenInput && thenInput.connection) thenInput.connection.connect(thenBody.previousConnection);
+        if (elseBody && elseInput && elseInput.connection) elseInput.connection.connect(elseBody.previousConnection);
+        return block;
+      }
+      case 'matrix':
+        return freshBlock('atom_matrix_icon', {
+          ICON: action.icon || 'HEART',
+          COLOR: action.color || 'GREEN'
+        });
+      case 'var_set': {
+        const block = freshBlock('var_set', { NAME: action.name || '' });
+        plugValue(block, 'VALUE', action.value);
+        return block;
+      }
+      case 'var_change': {
+        const block = freshBlock('var_change', { NAME: action.name || '' });
+        plugValue(block, 'DELTA', action.delta);
+        return block;
+      }
+      default:
+        return null;
+    }
+  }
+
+  function actionsToChain(actions) {
+    return chainBlocks((actions || []).map(actionToBlock));
+  }
+
+  function buildWorkspaceFromProgram(payload) {
+    Blockly.Events.disable();
+    try {
+      workspace.clear();
+      let y = 24;
+      (payload.loops || []).forEach(function (loop) {
+        const block = freshBlock('robot_while');
+        plugValue(block, 'COND', loop.while);
+        const body = actionsToChain(loop.actions || []);
+        const input = block.getInput('DO');
+        if (body && input && input.connection) input.connection.connect(body.previousConnection);
+        block.render();
+        block.moveBy(28, y);
+        y += block.getHeightWidth().height + 36;
+      });
+    } finally {
+      Blockly.Events.enable();
+    }
+    Blockly.svgResize(workspace);
+  }
+
+  async function robotFetchFirstOk(path) {
+    const hosts = [];
+    if (location.protocol === 'http:' && location.hostname !== '127.0.0.1' && location.hostname !== 'localhost') {
+      hosts.push('');
+    }
+    ROBOT_HOSTS.forEach(function (host) {
+      if (hosts.indexOf(host) === -1) hosts.push(host);
+    });
+    for (let i = 0; i < hosts.length; i++) {
+      const controller = new AbortController();
+      const timer = setTimeout(function () { controller.abort(); }, 2500);
+      try {
+        const res = await fetch(hosts[i] + path, { signal: controller.signal });
+        if (res.ok) return res;
+      } catch (err) {
+        // Kolejny adres.
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    throw new Error(path);
+  }
+
+  async function loadWorkspaceFromAtom() {
+    try {
+      const res = await robotFetchFirstOk('/api/program');
+      const payload = await res.json();
+      if (!payload || !Array.isArray(payload.loops)) throw new Error('program');
+      buildWorkspaceFromProgram(payload);
+    } catch (err) {
+      console.info('[Atom Studio] Nie ma programu na Atomie, zostaje przykładowy.', err);
+      loadStarterProgram();
+    }
+  }
+
+  loadWorkspaceFromAtom();
 
   pollStatus();
   setInterval(pollStatus, 2000);
