@@ -387,6 +387,136 @@
       filter: brightness(0.2);
     }
 
+    /* Przycisk „?” na klockach wejścia i wyjścia */
+    .atom-help-field,
+    .atom-help-field .blocklyFieldRect {
+      cursor: pointer;
+    }
+    .zelos-renderer .atom-help-field > .blocklyFieldRect {
+      fill: transparent !important;
+      stroke: none !important;
+    }
+    .zelos-renderer .atom-help-field text.blocklyText {
+      fill: #64748b !important;
+      font-weight: 600 !important;
+      font-size: 12px !important;
+      opacity: 0.55;
+      text-anchor: middle;
+    }
+    .zelos-renderer .atom-help-field:hover text.blocklyText {
+      opacity: 0.9;
+    }
+    .blocklyDropDownDiv.atom-help-popover {
+      padding: 0 !important;
+      border-radius: 14px !important;
+      min-width: 268px;
+      max-width: min(320px, calc(100vw - 24px));
+      height: auto !important;
+    }
+    .blocklyDropDownDiv.atom-help-popover .blocklyDropDownContent {
+      max-height: none !important;
+      height: auto !important;
+      overflow: visible !important;
+    }
+    .atom-help-card {
+      padding: 12px 14px 13px;
+      color: #0f172a;
+      font-family: "Plus Jakarta Sans", system-ui, sans-serif;
+      font-size: 13px;
+      line-height: 1.4;
+      font-weight: 500;
+    }
+    .atom-help-kicker {
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: #0f766e;
+      margin-bottom: 2px;
+    }
+    .atom-help-title {
+      margin: 0 0 6px;
+      font-size: 15px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      line-height: 1.2;
+    }
+    .atom-help-lead {
+      margin: 0 0 10px;
+      color: #334155;
+    }
+    .atom-stick {
+      margin: 0 0 8px;
+      padding: 8px 12px 9px;
+      border-radius: 12px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      text-align: center;
+    }
+    .atom-stick-up,
+    .atom-stick-down {
+      display: block;
+      text-align: center;
+      color: #334155;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .atom-stick-mid span {
+      color: #334155;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .atom-help-caption {
+      margin: -2px 0 8px;
+      color: #334155;
+      font-size: 12.5px;
+    }
+    .atom-stick-mid {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin: 4px 0;
+    }
+    .atom-stick-mid b {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      background: #ccfbf1;
+      color: #0f766e;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 13px;
+      flex: 0 0 auto;
+    }
+    .atom-help-row {
+      display: grid;
+      grid-template-columns: 6.6rem 1fr;
+      gap: 8px;
+      align-items: baseline;
+      padding: 6px 0 0;
+      margin-top: 6px;
+      border-top: 1px solid #e2e8f0;
+    }
+    .atom-help-row b {
+      font-size: 12px;
+      font-weight: 800;
+      color: #0f172a;
+    }
+    .atom-help-row span {
+      color: #334155;
+    }
+    .atom-help-note {
+      margin: 10px 0 0;
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: #f0fdfa;
+      color: #115e59;
+      font-weight: 700;
+      font-size: 12.5px;
+    }
+
     /* Edycja w pastylce: ten sam krój co klocek, bez natywnej strzałki datalist */
     .blocklyWidgetDiv .blocklyHtmlInput,
     .blocklyDropDownDiv .blocklyHtmlInput {
@@ -1057,6 +1187,158 @@
   }
   Blockly.fieldRegistry.register('field_var_get', FieldVarGet);
 
+  // „?” na klocku. Klik w szufladzie otwiera pomoc, nie wstawia klocka.
+  const BLOCK_HELP = {
+    pad_button: {
+      kicker: 'Wejście',
+      title: 'Przycisk pada',
+      lead: 'TRUE, gdy palec go trzyma. FALSE, gdy puszczony.',
+      rows: [
+        ['A B X Y', 'kolorowe przyciski, litery jak na obudowie'],
+        ['L1 i R1', 'górne spusty'],
+        ['L2 i R2', 'dolne spusty. Liczy się wciśnięcie, nie siła'],
+        ['▲ ▼ ◀ ▶', 'krzyżak'],
+        ['Bez pada', 'zawsze FALSE']
+      ]
+    },
+    axis: {
+      kicker: 'Wejście',
+      title: 'Gałka',
+      lead: 'Liczba. Puszczona gałka to 0. Skraj to około −512 i 511.',
+      stick: true,
+      caption: 'L to lewa gałka, R prawa. ↔ lewo–prawo, ↕ góra–dół.',
+      rows: [
+        ['Prawie środek', 'od −48 do 48 i tak jest 0. Puszczona gałka trochę drży i bez tego sama ruszałaby robota'],
+        ['Bez pada', 'zawsze 0']
+      ],
+      note: 'Serwo chce kąt 0…180, silnik moc −127…127. Gałkę przelicz klockiem MAP.'
+    },
+    atom_button: {
+      kicker: 'Wejście',
+      title: 'Przycisk Atoma',
+      lead: 'TRUE, gdy wciśnięty przycisk pod matrycą. FALSE, gdy puszczony.',
+      note: 'Przytrzymanie około 2,5 s kasuje sparowane pady. Matryca miga na fioletowo i w tym czasie klocek nie jest TRUE.'
+    },
+    servo: {
+      kicker: 'Wyjście',
+      title: 'Serwo',
+      lead: 'Tu wstawiasz kąt w stopniach.',
+      rows: [
+        ['0…180', 'cały zakres. 90 to środek'],
+        ['Poza tym', 'zostaje 0 albo 180'],
+        ['Po ustawieniu', 'trzyma kąt i samo nie wraca'],
+        ['SV1–SV4', 'cztery gniazda na bazie']
+      ]
+    },
+    motor: {
+      kicker: 'Wyjście',
+      title: 'Silnik',
+      lead: 'Tu wstawiasz moc. Plus i minus kręcą w przeciwne strony.',
+      rows: [
+        ['−127…127', 'cały zakres'],
+        ['0', 'stop'],
+        ['Poza tym', 'obcina do −127 albo 127'],
+        ['Brak liczby', 'w tej rundzie pętli silnik staje. Serwo tak nie robi'],
+        ['M1 i M2', 'dwa gniazda silników']
+      ]
+    },
+    matrix: {
+      kicker: 'Wyjście',
+      title: 'Matryca',
+      lead: 'Obrazek i kolor na 25 diodach. To nie jest liczba.',
+      rows: [
+        ['Zostaje', 'aż inny klocek matrycy go podmieni'],
+        ['Kilka naraz', 'w jednej pętli widać tylko ostatni']
+      ]
+    }
+  };
+
+  function helpEl(tag, className, text) {
+    const el = document.createElement(tag);
+    el.className = className;
+    if (text) el.textContent = text;
+    return el;
+  }
+
+  function renderStickMap() {
+    const wrap = helpEl('div', 'atom-stick');
+    wrap.appendChild(helpEl('div', 'atom-stick-up', 'góra −'));
+    const mid = helpEl('div', 'atom-stick-mid');
+    mid.appendChild(helpEl('span', '', 'lewo −'));
+    mid.appendChild(helpEl('b', '', '0'));
+    mid.appendChild(helpEl('span', '', 'prawo +'));
+    wrap.appendChild(mid);
+    wrap.appendChild(helpEl('div', 'atom-stick-down', 'dół +'));
+    return wrap;
+  }
+
+  function renderHelpCard(info) {
+    const card = helpEl('div', 'atom-help-card');
+    card.appendChild(helpEl('div', 'atom-help-kicker', info.kicker));
+    card.appendChild(helpEl('h4', 'atom-help-title', info.title));
+    if (info.lead) card.appendChild(helpEl('p', 'atom-help-lead', info.lead));
+    if (info.stick) card.appendChild(renderStickMap());
+    if (info.caption) card.appendChild(helpEl('p', 'atom-help-caption', info.caption));
+    (info.rows || []).forEach(function (row) {
+      const line = helpEl('div', 'atom-help-row');
+      line.appendChild(helpEl('b', '', row[0]));
+      line.appendChild(helpEl('span', '', row[1]));
+      card.appendChild(line);
+    });
+    if (info.note) card.appendChild(helpEl('p', 'atom-help-note', info.note));
+    return card;
+  }
+
+  function showBlockHelp(field, topic) {
+    const info = BLOCK_HELP[topic];
+    if (!info || !Blockly.DropDownDiv) return;
+    if (Blockly.WidgetDiv && Blockly.WidgetDiv.hide) Blockly.WidgetDiv.hide();
+    if (Blockly.DropDownDiv.hideWithoutAnimation) Blockly.DropDownDiv.hideWithoutAnimation();
+    Blockly.DropDownDiv.clearContent();
+    const fresh = Blockly.DropDownDiv.getContentDiv();
+    const shell = fresh && fresh.parentElement;
+    if (shell) shell.classList.add('atom-help-popover');
+    fresh.appendChild(renderHelpCard(info));
+    Blockly.DropDownDiv.showPositionedByField(field, function () {
+      if (shell) shell.classList.remove('atom-help-popover');
+    });
+    scheduleNudge();
+  }
+
+  class FieldHelp extends Blockly.Field {
+    constructor(topic) {
+      super('?');
+      this.topic_ = topic || '';
+      this.SERIALIZABLE = true;
+    }
+
+    static fromJson(options) {
+      return new FieldHelp(options && options.topic);
+    }
+
+    isClickableInFlyout() {
+      return true;
+    }
+
+    initView() {
+      Blockly.Field.prototype.initView.call(this);
+      if (this.fieldGroup_) this.fieldGroup_.classList.add('atom-help-field');
+    }
+
+    updateSize_(margin) {
+      Blockly.Field.prototype.updateSize_.call(this, margin);
+      if (this.textElement_) {
+        this.textElement_.setAttribute('text-anchor', 'middle');
+        this.textElement_.setAttribute('x', String(this.size_.width / 2));
+      }
+    }
+
+    showEditor_() {
+      showBlockHelp(this, this.topic_);
+    }
+  }
+  Blockly.fieldRegistry.register('field_help', FieldHelp);
+
   // =========================================================================
   // Definicje klocków
   // =========================================================================
@@ -1136,7 +1418,7 @@
     },
     {
       type: 'gamepad_button_pressed',
-      message0: 'przycisk %1 wciśnięty?',
+      message0: 'przycisk %1 wciśnięty? %2',
       args0: [{
         type: 'field_dropdown',
         name: 'BUTTON',
@@ -1145,37 +1427,39 @@
           ['R1', 'R1'], ['L1', 'L1'], ['R2', 'R2'], ['L2', 'L2'],
           ['▲', 'UP'], ['▼', 'DOWN'], ['◀', 'LEFT'], ['▶', 'RIGHT']
         ]
-      }],
+      }, { type: 'field_help', name: 'HELP', topic: 'pad_button' }],
       output: 'Boolean',
       colour: C.inputs
     },
     {
       type: 'gamepad_axis',
-      message0: 'gałka %1',
+      message0: 'gałka %1 %2',
       args0: [{
         type: 'field_dropdown',
         name: 'AXIS',
         options: [['L ↔', 'L↔'], ['L ↕', 'L↕'], ['R ↔', 'R↔'], ['R ↕', 'R↕']]
-      }],
+      }, { type: 'field_help', name: 'HELP', topic: 'axis' }],
       output: 'Number',
       colour: C.inputs
     },
     {
       type: 'atom_button_pressed',
-      message0: 'przycisk Atoma wciśnięty?',
+      message0: 'przycisk Atoma wciśnięty? %1',
+      args0: [{ type: 'field_help', name: 'HELP', topic: 'atom_button' }],
       output: 'Boolean',
       colour: C.inputs
     },
     {
       type: 'motion_set_servo',
-      message0: 'Ustaw serwo %1 kąt %2',
+      message0: 'Ustaw serwo %1 kąt %2 %3',
       args0: [
         {
           type: 'field_dropdown',
           name: 'CHANNEL',
           options: [['SV1', '1'], ['SV2', '2'], ['SV3', '3'], ['SV4', '4']]
         },
-        { type: 'input_value', name: 'ANGLE', check: 'Number' }
+        { type: 'input_value', name: 'ANGLE', check: 'Number' },
+        { type: 'field_help', name: 'HELP', topic: 'servo' }
       ],
       previousStatement: null,
       nextStatement: null,
@@ -1183,14 +1467,15 @@
     },
     {
       type: 'motion_set_motor',
-      message0: 'Ustaw silnik %1 moc %2',
+      message0: 'Ustaw silnik %1 moc %2 %3',
       args0: [
         {
           type: 'field_dropdown',
           name: 'CHANNEL',
           options: [['M1', '1'], ['M2', '2']]
         },
-        { type: 'input_value', name: 'SPEED', check: 'Number' }
+        { type: 'input_value', name: 'SPEED', check: 'Number' },
+        { type: 'field_help', name: 'HELP', topic: 'motor' }
       ],
       previousStatement: null,
       nextStatement: null,
@@ -1272,7 +1557,8 @@
         .appendField('Ustaw matrycę')
         .appendField(new FieldMatrixIcon(), 'ICON')
         .appendField('kolor')
-        .appendField(new FieldMatrixColor(), 'COLOR');
+        .appendField(new FieldMatrixColor(), 'COLOR')
+        .appendField(new FieldHelp('matrix'), 'HELP');
       this.setPreviousStatement(true, null);
       this.setNextStatement(true, null);
       this.setColour(C.outputs);
@@ -1387,7 +1673,14 @@
       '.blocklyMenuItemHighlight{background:#f1f5f9!important}',
 
       '.zelos-renderer.atompastel-theme text.atom-matrix-pixel',
-      '{fill:#6d28d9!important;font-size:15px!important;text-anchor:middle;dominant-baseline:central}'
+      '{fill:#6d28d9!important;font-size:15px!important;text-anchor:middle;dominant-baseline:central}',
+
+      '.zelos-renderer.atompastel-theme .atom-help-field > .blocklyFieldRect',
+      '{fill:transparent!important;stroke:none!important}',
+      '.zelos-renderer.atompastel-theme .atom-help-field text.blocklyText',
+      '{fill:#64748b!important;font-weight:600!important;font-size:12px!important;opacity:0.55;text-anchor:middle}',
+      '.zelos-renderer.atompastel-theme .atom-help-field:hover text.blocklyText',
+      '{opacity:0.9!important}'
     ].join('');
     const style = document.createElement('style');
     style.setAttribute('data-atom-zelos', '1');
