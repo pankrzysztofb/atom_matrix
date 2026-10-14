@@ -15,6 +15,9 @@ Thumbs.db
 .idea/
 *.swp
 
+# Pomiary gałek z tools/stick_log.py
+stick-log-*.csv
+
 # Secrets / local env
 .env
 .env.*

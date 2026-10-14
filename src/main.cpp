@@ -623,9 +623,68 @@ void serviceHomeWifi() {
     WiFi.begin(WIFI_SSID, WIFI_PASS);
 }
 
+// „logaxes 20” na szeregowym: surowe osie obu gałek, co 20 ms, bez martwej strefy.
+static unsigned long axisLogUntil = 0;
+static unsigned long axisLogTick = 0;
+static char axisCmd[24];
+static uint8_t axisCmdLen = 0;
+
+static int axisLogSeconds(const char *s) {
+    while (*s == ' ' || *s == '\t') s++;
+    if (*s < '0' || *s > '9') return 20;
+    int sec = 0;
+    while (*s >= '0' && *s <= '9') {
+        sec = sec * 10 + (*s - '0');
+        if (sec > 60) return 60;
+        s++;
+    }
+    if (sec < 5) return 5;
+    return sec;
+}
+
+static void pollStickCapture() {
+    while (Serial.available()) {
+        char c = (char)Serial.read();
+        if (c == '\n' || c == '\r') {
+            axisCmd[axisCmdLen] = '\0';
+            if (axisCmdLen >= 7 && strncmp(axisCmd, "logaxes", 7) == 0) {
+                int sec = axisLogSeconds(axisCmd + 7);
+                axisLogUntil = millis() + (unsigned long)sec * 1000UL;
+                axisLogTick = 0;
+                Serial.printf("AXBEGIN %d\n", sec);
+                if (padConnected()) Serial.printf("AXMODEL %s\n", myController->getModelName().c_str());
+                else Serial.println("AXMODEL -");
+            }
+            axisCmdLen = 0;
+        } else if (axisCmdLen < sizeof(axisCmd) - 1) {
+            axisCmd[axisCmdLen++] = c;
+        }
+    }
+
+    if (axisLogUntil == 0) return;
+    unsigned long now = millis();
+    if ((long)(now - axisLogUntil) >= 0) {
+        axisLogUntil = 0;
+        Serial.println("AXEND");
+        return;
+    }
+    if (axisLogTick != 0 && now - axisLogTick < 20) return;
+    axisLogTick = now;
+    int on = 0, lx = 0, ly = 0, rx = 0, ry = 0;
+    if (padConnected()) {
+        on = 1;
+        lx = myController->axisX();
+        ly = myController->axisY();
+        rx = myController->axisRX();
+        ry = myController->axisRY();
+    }
+    Serial.printf("AX %d %d %d %d %d\n", on, lx, ly, rx, ry);
+}
+
 void loop() {
     server.handleClient();
     BP32.update();
+    pollStickCapture();
     pollButton();
     serviceHomeWifi();
 
