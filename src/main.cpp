@@ -192,12 +192,13 @@ uint32_t colorOf(const char *name) {
     return matrix.Color(0, 220, 40);
 }
 
-// Kurczak ma własne kolory i ignoruje pole color. 1 = żółty, 2 = pomarańcz, 0 = zgaszone (oko i tło).
+// Kurczak ma własne kolory i ignoruje pole color.
+// 1 = żółty, 2 = pomarańcz (dziób w kolumnie 5 wierszu 3 i łapki), 0 = zgaszone.
 static const uint8_t CHICKEN_PX[25] = {
     0, 1, 1, 0, 0,
     1, 1, 0, 1, 0,
-    1, 1, 1, 2, 2,
-    2, 1, 1, 2, 0,
+    1, 1, 1, 1, 2,
+    1, 1, 1, 1, 0,
     2, 0, 0, 2, 0
 };
 

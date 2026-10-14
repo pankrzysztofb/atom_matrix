@@ -340,6 +340,13 @@
       background: #f5f3ff;
       color: #5b21b6;
     }
+    /* Siatka jest wyższa niż domyślne max-height menu Blockly, więc bez tego ostatni rząd wychodzi z ramki. */
+    .blocklyDropDownDiv.atom-icon-popover,
+    .blocklyDropDownDiv.atom-icon-popover .blocklyDropDownContent {
+      max-height: none !important;
+      height: auto !important;
+      overflow: visible !important;
+    }
     .blocklyDropdownField.atom-color-locked,
     .blocklyLabelField.atom-color-locked {
       opacity: 0.4;
@@ -409,6 +416,13 @@
     }
     .zelos-renderer .atom-help-field:hover text.blocklyText {
       opacity: 0.9;
+    }
+    .atom-help-field .atom-help-glyph {
+      opacity: 0.72;
+      cursor: pointer;
+    }
+    .zelos-renderer .atom-help-field:hover .atom-help-glyph {
+      opacity: 1;
     }
     .blocklyDropDownDiv.atom-help-popover {
       padding: 0 !important;
@@ -840,7 +854,7 @@
     return MATRIX_COLORS[0];
   }
 
-  // Miniatura 5×5 na ciemnym tle — zgaszone piksele widać, więc pusta matryca nie jest białą plamą.
+  // Miniatura 5×5 na ciemnym tle — zgaszone piksele widać jako siatkę.
   // Piksel-napis to własny kolor (kurczak). 1 bierze kolor z listy, 0 jest zgaszony.
   function matrixIconUri(pixels, on) {
     on = on || '#00dc28';
@@ -862,13 +876,13 @@
     { key: 'EMPTY',       label: 'pusta',   pixels: [0,0,0,0,0, 0,0,0,0,0, 0,0,0,0,0, 0,0,0,0,0, 0,0,0,0,0] },
     { key: 'DOT',         label: 'kropka',  pixels: [0,0,0,0,0, 0,0,0,0,0, 0,0,1,0,0, 0,0,0,0,0, 0,0,0,0,0] },
     { key: 'HEART',       label: 'serce',   pixels: [0,1,0,1,0, 1,1,1,1,1, 1,1,1,1,1, 0,1,1,1,0, 0,0,1,0,0] },
-    // Koraliki: żółte ciało, czarne oko, pomarańczowy dziób i łapki. Niebieskie tło ze zdjęcia
-    // zostaje zgaszone — żółte tło zlałoby się z ciałem. fixed: lista kolorów jest wyłączona.
+    // Żółte ciało, czarne oko, jedna kropka dzioba w kolumnie 5 wierszu 3, łapki pod spodem.
+    // fixed: lista kolorów jest wyłączona.
     { key: 'CHICKEN', label: 'kurczak', fixed: true, pixels: [
       0, '#ffbe00', '#ffbe00', 0, 0,
-      '#ffbe00', '#ffbe00', '#111827', '#ffbe00', 0,
-      '#ffbe00', '#ffbe00', '#ffbe00', '#ff5a00', '#ff5a00',
-      '#ff5a00', '#ffbe00', '#ffbe00', '#ff5a00', 0,
+      '#ffbe00', '#ffbe00', 0, '#ffbe00', 0,
+      '#ffbe00', '#ffbe00', '#ffbe00', '#ffbe00', '#ff5a00',
+      '#ffbe00', '#ffbe00', '#ffbe00', '#ffbe00', 0,
       '#ff5a00', 0, 0, '#ff5a00', 0
     ] },
     { key: 'CIRCLE',      label: 'kółko',   pixels: [0,1,1,1,0, 1,0,0,0,1, 1,0,0,0,1, 1,0,0,0,1, 0,1,1,1,0] },
@@ -1295,7 +1309,7 @@
       rows: [
         ['Zostaje', 'aż inny klocek matrycy go podmieni'],
         ['Kilka naraz', 'w jednej pętli widać tylko ostatni'],
-        ['Kurczak', 'żółty, z czarnym okiem i pomarańczowym dziobem. Lista kolorów jest wtedy wyłączona']
+        ['Kurczak', 'żółty, z czarnym okiem, pomarańczowym dziobem i łapkami. Lista kolorów jest wtedy wyłączona']
       ]
     }
   };
@@ -1353,6 +1367,14 @@
     scheduleNudge();
   }
 
+  const HELP_GLYPH = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#64748b" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' +
+    '<circle cx="12" cy="12" r="8.25"/>' +
+    '<path d="M9.5 9.4a2.6 2.6 0 0 1 4.9 1.2c0 1.7-2.4 2-2.4 3.4"/>' +
+    '<path d="M12 16.7h.01" stroke-width="2.6"/>' +
+    '</svg>'
+  );
+
   class FieldHelp extends Blockly.Field {
     constructor(topic) {
       super('?');
@@ -1370,15 +1392,33 @@
 
     initView() {
       Blockly.Field.prototype.initView.call(this);
-      if (this.fieldGroup_) this.fieldGroup_.classList.add('atom-help-field');
+      if (this.fieldGroup_) {
+        this.fieldGroup_.classList.add('atom-help-field');
+        this.fieldGroup_.setAttribute('aria-label', 'Pomoc');
+      }
+      if (this.textElement_) this.textElement_.style.display = 'none';
+      const glyph = document.createElementNS('http://www.w3.org/2000/svg', 'image');
+      glyph.setAttribute('class', 'atom-help-glyph atom-keep-color');
+      glyph.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', HELP_GLYPH);
+      if (this.fieldGroup_) this.fieldGroup_.appendChild(glyph);
+      this.helpGlyph_ = glyph;
     }
 
-    updateSize_(margin) {
-      Blockly.Field.prototype.updateSize_.call(this, margin);
-      if (this.textElement_) {
-        this.textElement_.setAttribute('text-anchor', 'middle');
-        this.textElement_.setAttribute('x', String(this.size_.width / 2));
+    getDisplayText_() {
+      return '';
+    }
+
+    updateSize_() {
+      const size = 16;
+      this.size_.width = size;
+      this.size_.height = size;
+      if (this.helpGlyph_) {
+        this.helpGlyph_.setAttribute('x', '0');
+        this.helpGlyph_.setAttribute('y', '0');
+        this.helpGlyph_.setAttribute('width', String(size));
+        this.helpGlyph_.setAttribute('height', String(size));
       }
+      this.positionBorderRect_();
     }
 
     showEditor_() {
