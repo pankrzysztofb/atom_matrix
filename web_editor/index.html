@@ -340,6 +340,11 @@
       background: #f5f3ff;
       color: #5b21b6;
     }
+    .blocklyDropdownField.atom-color-locked,
+    .blocklyLabelField.atom-color-locked {
+      opacity: 0.4;
+      cursor: default;
+    }
 
     /* Matryca 5x5 — idealne wyśrodkowanie kwadracików */
     .atom-matrix-pixel text,
@@ -836,13 +841,15 @@
   }
 
   // Miniatura 5×5 na ciemnym tle — zgaszone piksele widać, więc pusta matryca nie jest białą plamą.
+  // Piksel-napis to własny kolor (kurczak). 1 bierze kolor z listy, 0 jest zgaszony.
   function matrixIconUri(pixels, on) {
     on = on || '#00dc28';
     let rects = '';
     for (let i = 0; i < 25; i++) {
       const x = (i % 5) * 4;
       const y = Math.floor(i / 5) * 4;
-      const fill = pixels[i] ? on : '#334155';
+      const cell = pixels[i];
+      const fill = typeof cell === 'string' ? cell : (cell ? on : '#334155');
       rects += '<rect x="' + x + '" y="' + y + '" width="3.35" height="3.35" rx="0.55" fill="' + fill + '"/>';
     }
     const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 20 20">' +
@@ -855,6 +862,15 @@
     { key: 'EMPTY',       label: 'pusta',   pixels: [0,0,0,0,0, 0,0,0,0,0, 0,0,0,0,0, 0,0,0,0,0, 0,0,0,0,0] },
     { key: 'DOT',         label: 'kropka',  pixels: [0,0,0,0,0, 0,0,0,0,0, 0,0,1,0,0, 0,0,0,0,0, 0,0,0,0,0] },
     { key: 'HEART',       label: 'serce',   pixels: [0,1,0,1,0, 1,1,1,1,1, 1,1,1,1,1, 0,1,1,1,0, 0,0,1,0,0] },
+    // Koraliki: żółte ciało, czarne oko, pomarańczowy dziób i łapki. Niebieskie tło ze zdjęcia
+    // zostaje zgaszone — żółte tło zlałoby się z ciałem. fixed: lista kolorów jest wyłączona.
+    { key: 'CHICKEN', label: 'kurczak', fixed: true, pixels: [
+      0, '#ffbe00', '#ffbe00', 0, 0,
+      '#ffbe00', '#ffbe00', '#111827', '#ffbe00', 0,
+      '#ffbe00', '#ffbe00', '#ffbe00', '#ff5a00', '#ff5a00',
+      '#ff5a00', '#ffbe00', '#ffbe00', '#ff5a00', 0,
+      '#ff5a00', 0, 0, '#ff5a00', 0
+    ] },
     { key: 'CIRCLE',      label: 'kółko',   pixels: [0,1,1,1,0, 1,0,0,0,1, 1,0,0,0,1, 1,0,0,0,1, 0,1,1,1,0] },
     { key: 'SQUARE',      label: 'kwadrat', pixels: [1,1,1,1,1, 1,0,0,0,1, 1,0,0,0,1, 1,0,0,0,1, 1,1,1,1,1] },
     { key: 'TRIANGLE',    label: 'trójkąt', pixels: [0,0,1,0,0, 0,1,1,1,0, 0,1,1,1,0, 1,1,1,1,1, 1,1,1,1,1] },
@@ -910,6 +926,14 @@
       if (!block) return MATRIX_COLORS[0].hex;
       const colorField = block.getField('COLOR');
       return matrixColorById(colorField ? colorField.getValue() : 'GREEN').hex;
+    }
+
+    doValueUpdate_(newValue) {
+      Blockly.FieldDropdown.prototype.doValueUpdate_.call(this, newValue);
+      const block = this.sourceBlock_;
+      if (!block) return;
+      const color = block.getField('COLOR');
+      if (color && typeof color.syncIconLock === 'function') color.syncIconLock();
     }
 
     iconOptions() {
@@ -988,9 +1012,27 @@
       if (icon && typeof icon.syncColor === 'function') icon.syncColor();
     }
 
+    isColorLocked_() {
+      const block = this.sourceBlock_;
+      if (!block) return false;
+      return !!iconByKey(block.getFieldValue('ICON')).fixed;
+    }
+
+    syncIconLock() {
+      const locked = this.isColorLocked_();
+      this.setEnabled(!locked);
+      if (this.fieldGroup_) this.fieldGroup_.classList.toggle('atom-color-locked', locked);
+      const block = this.sourceBlock_;
+      const label = block && block.getField('COLOR_LABEL');
+      const labelRoot = label && label.getSvgRoot && label.getSvgRoot();
+      if (labelRoot) labelRoot.classList.toggle('atom-color-locked', locked);
+      this.setTooltip(locked ? 'Kurczak ma własne kolory' : '');
+    }
+
     render_() {
       Blockly.FieldDropdown.prototype.render_.call(this);
       keepFieldImageColor(this);
+      this.syncIconLock();
     }
   }
 
@@ -1252,7 +1294,8 @@
       lead: 'Obrazek i kolor na 25 diodach. To nie jest liczba.',
       rows: [
         ['Zostaje', 'aż inny klocek matrycy go podmieni'],
-        ['Kilka naraz', 'w jednej pętli widać tylko ostatni']
+        ['Kilka naraz', 'w jednej pętli widać tylko ostatni'],
+        ['Kurczak', 'żółty, z czarnym okiem i pomarańczowym dziobem. Lista kolorów jest wtedy wyłączona']
       ]
     }
   };
@@ -1599,7 +1642,7 @@
       this.appendDummyInput()
         .appendField('Ustaw matrycę')
         .appendField(new FieldMatrixIcon(), 'ICON')
-        .appendField('kolor')
+        .appendField('kolor', 'COLOR_LABEL')
         .appendField(new FieldMatrixColor(), 'COLOR')
         .appendField(new FieldHelp('matrix'), 'HELP');
       this.setPreviousStatement(true, null);

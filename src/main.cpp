@@ -192,7 +192,24 @@ uint32_t colorOf(const char *name) {
     return matrix.Color(0, 220, 40);
 }
 
+// Kurczak ma własne kolory i ignoruje pole color. 1 = żółty, 2 = pomarańcz, 0 = zgaszone (oko i tło).
+static const uint8_t CHICKEN_PX[25] = {
+    0, 1, 1, 0, 0,
+    1, 1, 0, 1, 0,
+    1, 1, 1, 2, 2,
+    2, 1, 1, 2, 0,
+    2, 0, 0, 2, 0
+};
+
 void drawIcon(const char *name, const char *colorName) {
+    matrix.clear();
+    if (name && !strcmp(name, "CHICKEN")) {
+        for (int i = 0; i < NUM_LEDS; i++) {
+            if (CHICKEN_PX[i] == 1) matrix.setPixelColor(i, matrix.Color(255, 190, 0));
+            else if (CHICKEN_PX[i] == 2) matrix.setPixelColor(i, matrix.Color(255, 90, 0));
+        }
+        return;
+    }
     const uint8_t *pixels = nullptr;
     for (size_t i = 0; i < sizeof(ICONS) / sizeof(ICONS[0]); i++) {
         if (!strcmp(ICONS[i].name, name)) {
@@ -201,7 +218,6 @@ void drawIcon(const char *name, const char *colorName) {
         }
     }
     uint32_t color = colorOf(colorName ? colorName : "GREEN");
-    matrix.clear();
     if (!pixels) return;
     for (int i = 0; i < NUM_LEDS; i++) {
         if (pixels[i]) matrix.setPixelColor(i, color);
