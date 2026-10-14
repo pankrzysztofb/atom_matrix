@@ -1,0 +1,13 @@
+Blockly 13.3.0
+Copyright 2011 Google LLC
+SPDX-License-Identifier: Apache-2.0
+
+Source: https://github.com/RaspberryPiFoundation/blockly/releases/tag/blockly-v13.3.0
+
+Vendored in this repository as:
+- web_editor/js/blockly.min.js
+- web_editor/js/pl.js
+
+This upstream copyright applies only to those Blockly files.
+The rest of this repository is licensed under the MIT License
+in the repository root (Copyright (c) 2026 Krzysztof Bury).

@@ -3,6 +3,8 @@
 
 Projekt pozwala dziecku na sterowanie platformą robotyczną i serwami za pomocą bezprzewodowego gamepada **8BitDo Lite 2**, a docelowo umożliwia proste, wizualne programowanie zachowań serwomechanizmów.
 
+Disclaimer: This is a personal project. The views, code, and opinions expressed here are my own and do not represent those of my current or past employers.
+
 ---
 
 ## 1. Dlaczego C++ / Bluepad32 zamiast UIFlow?
@@ -76,3 +78,14 @@ Aby dziecko mogło **samodzielnie programować serwa** bez konieczności pisania
 - **Koncepcja B: Tryb „Ucz i powtarzaj” (Puppet / Record & Play):**
   - Dziecko steruje serwami padem w czasie rzeczywistym i wciska przycisk nagrywania sekwencji.
   - Następnie może przypisać zapisaną choreografię do konkretnego przycisku na padzie.
+
+---
+
+## Licencja
+
+Firmware, edytor i dokumentacja tego repozytorium są na licencji MIT. Autor: Krzysztof Bury. Tekst: [LICENSE](LICENSE).
+
+Pliki osób trzecich zostają na swoich licencjach:
+
+- **Blockly 13.3.0** (`web_editor/js/blockly.min.js`, `web_editor/js/pl.js`) — Apache License 2.0, Copyright 2011 Google LLC. Ten zapis dotyczy wyłącznie biblioteki Blockly. Tekst: [third_party/blockly/LICENSE](third_party/blockly/LICENSE).
+- **Plus Jakarta Sans** (`web_editor/fonts/`) — SIL Open Font License 1.1, Copyright 2020 The Plus Jakarta Sans Project Authors. Tekst: [web_editor/fonts/OFL.txt](web_editor/fonts/OFL.txt).
