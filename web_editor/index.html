@@ -557,6 +557,30 @@
       box-shadow: none !important;
       -webkit-appearance: none !important;
       appearance: none !important;
+      user-select: text !important;
+      -webkit-user-select: text !important;
+    }
+    .blocklyWidgetDiv {
+      user-select: text !important;
+      -webkit-user-select: text !important;
+    }
+    .injectionDiv.atom-editing,
+    .injectionDiv.atom-editing .blocklyWidgetDiv,
+    .injectionDiv.atom-editing .blocklyHtmlInput {
+      user-select: text !important;
+      -webkit-user-select: text !important;
+      touch-action: auto !important;
+    }
+    .atom-marquee {
+      fill: rgba(13, 148, 136, 0.16);
+      stroke: #0f766e;
+      stroke-width: 2px;
+      vector-effect: non-scaling-stroke;
+      pointer-events: none;
+    }
+    .atom-marquee-selected > .blocklyPath {
+      stroke: #0f766e !important;
+      stroke-width: 3px !important;
     }
     .blocklyHtmlInput::selection {
       background: #e2e8f0;
@@ -1812,7 +1836,7 @@
       wheel: true,
       startScale: 1.0,
       maxScale: 2.2,
-      minScale: 0.45,
+      minScale: 0.12,
       scaleSpeed: 1.1
     },
     trashcan: false,
@@ -1971,7 +1995,11 @@
       '.zelos-renderer.atompastel-theme .blocklyShadow .blocklyFieldRect',
       '{fill:transparent!important;stroke:none!important}',
       '.zelos-renderer.atompastel-theme .blocklyShadow .blocklyEditableText > text',
-      '{fill:#312e81!important;cursor:text}'
+      '{fill:#312e81!important;cursor:text}',
+
+      '.blocklyWidgetDiv,.blocklyHtmlInput,',
+      '.injectionDiv.atom-editing,.injectionDiv.atom-editing .blocklyWidgetDiv,.injectionDiv.atom-editing .blocklyHtmlInput',
+      '{user-select:text!important;-webkit-user-select:text!important;touch-action:auto!important}'
     ].join('');
     const style = document.createElement('style');
     style.setAttribute('data-atom-zelos', '1');
@@ -2024,7 +2052,28 @@
       input.style.fontSize = px;
       input.style.fontWeight = '600';
       input.style.fontFamily = '"Plus Jakarta Sans", system-ui, sans-serif';
-      if (input.parentElement) input.parentElement.style.fontSize = px;
+      input.style.userSelect = 'text';
+      input.style.webkitUserSelect = 'text';
+      if (input.parentElement) {
+        input.parentElement.style.fontSize = px;
+        input.parentElement.style.userSelect = 'text';
+        input.parentElement.style.webkitUserSelect = 'text';
+      }
+      const block = field.getSourceBlock && field.getSourceBlock();
+      const div = block && block.workspace && block.workspace.getInjectionDiv
+        ? block.workspace.getInjectionDiv()
+        : null;
+      if (div) div.classList.add('atom-editing');
+      if (!input.__atomSelect) {
+        input.draggable = false;
+        input.addEventListener('pointerdown', function (event) {
+          event.stopPropagation();
+        });
+        input.addEventListener('dragstart', function (event) {
+          event.preventDefault();
+        });
+        input.__atomSelect = true;
+      }
     }
     [Blockly.FieldTextInput, Blockly.FieldNumber].forEach(function (Cls) {
       const proto = Cls && Cls.prototype;
@@ -2054,6 +2103,18 @@
         };
         proto.onHtmlInputChange.__atomFont = true;
       }
+      if (proto.widgetDispose_ && !proto.widgetDispose_.__atomFont) {
+        const origDispose = proto.widgetDispose_;
+        proto.widgetDispose_ = function () {
+          const block = this.getSourceBlock && this.getSourceBlock();
+          const div = block && block.workspace && block.workspace.getInjectionDiv
+            ? block.workspace.getInjectionDiv()
+            : null;
+          if (div) div.classList.remove('atom-editing');
+          return origDispose.call(this);
+        };
+        proto.widgetDispose_.__atomFont = true;
+      }
     });
   })();
 
@@ -2072,9 +2133,283 @@
     const orig = Blockly.Gesture.prototype.doBlockClick;
     Blockly.Gesture.prototype.doBlockClick = function () {
       if (this.flyout) return;
+      clearMarquee();
       return orig.call(this);
     };
   })();
+
+  // Celownik: wyśrodkuj, a gdy klocki nie mieszczą się w oknie — oddal.
+  function centerOnBlocks() {
+    workspace.markFocused();
+    if (workspace.hideChaff) workspace.hideChaff(false);
+    const start = (workspace.options.zoomOptions && workspace.options.zoomOptions.startScale) || 1;
+    const min = (workspace.options.zoomOptions && workspace.options.zoomOptions.minScale) || 0.12;
+    const blocks = workspace.getTopBlocks(false);
+    workspace.beginCanvasTransition();
+    if (!blocks.length) {
+      workspace.setScale(start);
+      workspace.scrollCenter();
+    } else {
+      const box = workspace.getBlocksBoundingBox();
+      const contentW = Math.max(1, box.right - box.left);
+      const contentH = Math.max(1, box.bottom - box.top);
+      const metrics = workspace.getMetrics();
+      const margin = 72;
+      const availW = Math.max(120, metrics.viewWidth - margin * 2);
+      const availH = Math.max(120, metrics.viewHeight - margin * 2);
+      let scale = Math.min(start, availW / contentW, availH / contentH);
+      if (scale < min) scale = min;
+      workspace.setScale(scale);
+      const view = workspace.getMetrics();
+      const cx = ((box.left + box.right) / 2) * workspace.scale;
+      const cy = ((box.top + box.bottom) / 2) * workspace.scale;
+      workspace.scroll(-(cx - view.viewWidth / 2), -(cy - view.viewHeight / 2));
+    }
+    setTimeout(function () {
+      workspace.endCanvasTransition();
+    }, 500);
+  }
+
+  (function patchZoomReset() {
+    const controls = workspace.getComponentManager().getComponent('zoomControls');
+    const reset = controls && controls.zoomResetControl;
+    if (!reset || !reset.getGroup) return;
+    reset.performAction = function (event) {
+      centerOnBlocks();
+      if (event) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
+    // Blockly wiąże performAction już przy tworzeniu przycisku, więc sam zapis metody nie wystarcza.
+    reset.getGroup().addEventListener('pointerdown', function (event) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      centerOnBlocks();
+    }, true);
+  })();
+
+  // Zaznaczenie prostokątem. Przeciągnięcie pustego płótna rysuje ramkę.
+  // Przesuwanie widoku zostaje na kółku, paskach i środkowym przycisku.
+  const marquee = new Set();
+
+  function blockDepth(block) {
+    let depth = 0;
+    let parent = block.getParent && block.getParent();
+    while (parent) {
+      depth += 1;
+      parent = parent.getParent();
+    }
+    return depth;
+  }
+
+  function isUnder(block, ancestor) {
+    let parent = block.getParent && block.getParent();
+    while (parent) {
+      if (parent === ancestor) return true;
+      parent = parent.getParent();
+    }
+    return false;
+  }
+
+  function clearMarquee() {
+    marquee.forEach(function (block) {
+      const svg = block.getSvgRoot && block.getSvgRoot();
+      if (svg) svg.classList.remove('atom-marquee-selected');
+    });
+    marquee.clear();
+  }
+
+  function markMarquee(blocks) {
+    clearMarquee();
+    blocks.forEach(function (block) {
+      marquee.add(block);
+      const svg = block.getSvgRoot && block.getSvgRoot();
+      if (svg) svg.classList.add('atom-marquee-selected');
+    });
+  }
+
+  function marqueeCompanions(leader) {
+    const others = [];
+    marquee.forEach(function (block) {
+      if (block === leader || (block.isDeadOrDying && block.isDeadOrDying())) return;
+      if (isUnder(block, leader) || isUnder(leader, block)) return;
+      others.push(block);
+    });
+    return others;
+  }
+
+  function deleteMarquee() {
+    const blocks = Array.from(marquee).filter(function (block) {
+      return !(block.isDeadOrDying && block.isDeadOrDying());
+    });
+    blocks.sort(function (a, b) { return blockDepth(b) - blockDepth(a); });
+    Blockly.Events.setGroup(true);
+    try {
+      blocks.forEach(function (block) {
+        if (block.isDeadOrDying && block.isDeadOrDying()) return;
+        block.dispose(true);
+      });
+    } finally {
+      Blockly.Events.setGroup(false);
+      clearMarquee();
+    }
+  }
+
+  function rectsOverlap(a, b) {
+    return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+  }
+
+  function selectBlocksIn(box) {
+    if (box.right - box.left < 3 && box.bottom - box.top < 3) {
+      clearMarquee();
+      return;
+    }
+    const hits = [];
+    workspace.getAllBlocks(false).forEach(function (block) {
+      if (block.isInFlyout || (block.isShadow && block.isShadow())) return;
+      if (block.isInsertionMarker && block.isInsertionMarker()) return;
+      if (block.isMovable && !block.isMovable()) return;
+      const bounds = block.getBoundingRectangleWithoutChildren
+        ? block.getBoundingRectangleWithoutChildren()
+        : block.getBoundingRectangle();
+      if (bounds && rectsOverlap(bounds, box)) hits.push(block);
+    });
+    // Dziecko w ramce jedzie razem z rodzicem. Osobne zaznaczenie tylko by je
+    // oderwało albo wywaliło przeciąganie („Block has parent”).
+    const hitSet = new Set(hits);
+    const outer = hits.filter(function (block) {
+      let parent = block.getParent && block.getParent();
+      while (parent) {
+        if (hitSet.has(parent)) return false;
+        parent = parent.getParent();
+      }
+      return true;
+    });
+    markMarquee(outer);
+  }
+
+  function MarqueeDragger(startClient) {
+    this.startClient = startClient;
+    this.origin = Blockly.utils.svgMath.screenToWsCoordinates(workspace, startClient);
+    this.rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+    this.rect.setAttribute('class', 'atom-marquee');
+    workspace.getCanvas().appendChild(this.rect);
+    this.box = { left: this.origin.x, right: this.origin.x, top: this.origin.y, bottom: this.origin.y };
+  }
+
+  MarqueeDragger.prototype.startDrag = function () {};
+
+  MarqueeDragger.prototype.drag = function (delta) {
+    const current = Blockly.utils.svgMath.screenToWsCoordinates(workspace, {
+      x: this.startClient.x + delta.x,
+      y: this.startClient.y + delta.y
+    });
+    const left = Math.min(this.origin.x, current.x);
+    const right = Math.max(this.origin.x, current.x);
+    const top = Math.min(this.origin.y, current.y);
+    const bottom = Math.max(this.origin.y, current.y);
+    this.box = { left: left, right: right, top: top, bottom: bottom };
+    this.rect.setAttribute('x', String(left));
+    this.rect.setAttribute('y', String(top));
+    this.rect.setAttribute('width', String(right - left));
+    this.rect.setAttribute('height', String(bottom - top));
+  };
+
+  MarqueeDragger.prototype.endDrag = function (delta) {
+    this.drag(delta);
+    this.rect.remove();
+    selectBlocksIn(this.box);
+  };
+
+  (function patchMarquee() {
+    const origUpdate = Blockly.Gesture.prototype.updateIsDragging;
+    Blockly.Gesture.prototype.updateIsDragging = function (event) {
+      const blank = !this.startBlock && !this.startBubble && !this.startComment &&
+        !this.startField && !this.startIcon && !this.flyout &&
+        this.startWorkspace_ && !this.startWorkspace_.isFlyout;
+      const pan = event.altKey || (event.buttons & 4) === 4;
+      if (blank && !pan) {
+        this.calledUpdateIsDragging = true;
+        this.dragging = true;
+        this.workspaceDragger = new MarqueeDragger(this.mouseDownXY);
+        this.workspaceDragger.startDrag();
+        return;
+      }
+      return origUpdate.call(this, event);
+    };
+
+    const origWorkspaceClick = Blockly.Gesture.prototype.doWorkspaceClick;
+    Blockly.Gesture.prototype.doWorkspaceClick = function (event) {
+      clearMarquee();
+      return origWorkspaceClick.call(this, event);
+    };
+
+    const origCreate = Blockly.Gesture.prototype.createDragger;
+    Blockly.Gesture.prototype.createDragger = function (draggable) {
+      const dragger = origCreate.call(this, draggable);
+      if (!marquee.has(draggable)) {
+        clearMarquee();
+        return dragger;
+      }
+      const others = marqueeCompanions(draggable);
+      if (!others.length) return dragger;
+      const starts = new Map();
+      let leaderStart = null;
+      return {
+        onDragStart: function (event) {
+          const result = dragger.onDragStart(event);
+          leaderStart = draggable.getRelativeToSurfaceXY();
+          const heal = !!(event && (event.ctrlKey || event.metaKey));
+          others.forEach(function (block) {
+            if (block.isDeadOrDying && block.isDeadOrDying()) return;
+            if (block.getParent && block.getParent() && typeof block.unplug === 'function') {
+              block.unplug(heal);
+            }
+            starts.set(block, block.getRelativeToSurfaceXY());
+          });
+          return result;
+        },
+        onDrag: function (event, delta) {
+          dragger.onDrag(event, delta);
+          const scale = draggable.workspace.scale || 1;
+          const dx = delta.x / scale;
+          const dy = delta.y / scale;
+          others.forEach(function (block) {
+            if (block.isDeadOrDying && block.isDeadOrDying()) return;
+            const origin = starts.get(block);
+            if (!origin) return;
+            block.moveTo(new Blockly.utils.Coordinate(origin.x + dx, origin.y + dy));
+          });
+        },
+        onDragEnd: function (event, delta) {
+          const result = dragger.onDragEnd(event, delta);
+          if (leaderStart) {
+            const now = draggable.getRelativeToSurfaceXY();
+            const dx = now.x - leaderStart.x;
+            const dy = now.y - leaderStart.y;
+            others.forEach(function (block) {
+              if (block.isDeadOrDying && block.isDeadOrDying()) return;
+              const origin = starts.get(block);
+              if (!origin) return;
+              block.moveTo(new Blockly.utils.Coordinate(origin.x + dx, origin.y + dy));
+            });
+          }
+          return result;
+        }
+      };
+    };
+  })();
+
+  document.addEventListener('keydown', function (event) {
+    if (event.key !== 'Delete' && event.key !== 'Backspace') return;
+    if (!marquee.size) return;
+    const target = event.target;
+    if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    deleteMarquee();
+  }, true);
 
   // =========================================================================
   // Generator JSON — kontrakt dla firmware na Atomie
