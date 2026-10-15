@@ -724,6 +724,7 @@
     <category name="Liczby" colour="#c9b6f2">
       <block type="atom_number"><field name="NUM">0</field></block>
       <block type="math_map">
+        <value name="VALUE"><shadow type="atom_number"><field name="NUM">0</field></shadow></value>
         <value name="FROM_LOW"><shadow type="atom_number"><field name="NUM">-512</field></shadow></value>
         <value name="FROM_HIGH"><shadow type="atom_number"><field name="NUM">511</field></shadow></value>
         <value name="TO_LOW"><shadow type="atom_number"><field name="NUM">-80</field></shadow></value>
@@ -781,6 +782,7 @@
           <value name="SPEED">
             <block type="math_map">
               <value name="VALUE">
+                <shadow type="atom_number"><field name="NUM">0</field></shadow>
                 <block type="gamepad_axis"><field name="AXIS">L↕</field></block>
               </value>
               <value name="FROM_LOW"><shadow type="atom_number"><field name="NUM">-512</field></shadow></value>
@@ -1730,6 +1732,21 @@
     }
   });
 
+  // Liczba w slocie zostaje w slocie. Nie da się jej wyciągnąć na płótno.
+  (function lockShadowSlots() {
+    const proto = Blockly.Block && Blockly.Block.prototype;
+    if (!proto || !proto.setShadow || proto.setShadow.__atomLock) return;
+    const orig = proto.setShadow;
+    proto.setShadow = function (isShadow) {
+      orig.call(this, !!isShadow);
+      if (isShadow) {
+        this.setMovable(false);
+        this.setDeletable(false);
+      }
+    };
+    proto.setShadow.__atomLock = true;
+  })();
+
   const workspace = Blockly.inject('blocklyDiv', {
     toolbox: document.getElementById('toolbox'),
     renderer: 'zelos',
@@ -1806,7 +1823,16 @@
       '.zelos-renderer.atompastel-theme .atom-help-field text.blocklyText',
       '{fill:#64748b!important;font-weight:600!important;font-size:12px!important;opacity:0.55;text-anchor:middle}',
       '.zelos-renderer.atompastel-theme .atom-help-field:hover text.blocklyText',
-      '{opacity:0.9!important}'
+      '{opacity:0.9!important}',
+
+      /* Domyślna liczba w slocie: jasna pastylka, nie osobny klocek */
+      '.zelos-renderer.atompastel-theme .blocklyShadow .blocklyPath',
+      '{fill:#f4f0fb!important;stroke:#ddd0f4!important;stroke-width:1.5px!important;filter:none!important}',
+      '.zelos-renderer.atompastel-theme .blocklyShadow .blocklyEditableText > rect,',
+      '.zelos-renderer.atompastel-theme .blocklyShadow .blocklyFieldRect',
+      '{fill:transparent!important;stroke:none!important}',
+      '.zelos-renderer.atompastel-theme .blocklyShadow .blocklyEditableText > text',
+      '{fill:#312e81!important;cursor:text}'
     ].join('');
     const style = document.createElement('style');
     style.setAttribute('data-atom-zelos', '1');
@@ -2220,13 +2246,41 @@
     return block;
   }
 
-  function plugValue(parent, inputName, expr) {
-    const child = exprToBlock(expr);
-    const input = parent.getInput(inputName);
-    if (!child) return;
-    if (input && input.connection && child.outputConnection) {
-      input.connection.connect(child.outputConnection);
+  function inputWantsNumber(input) {
+    if (!input || !input.connection || !input.connection.getCheck) return false;
+    const check = input.connection.getCheck();
+    if (!check) return false;
+    for (let i = 0; i < check.length; i++) {
+      if (check[i] === 'Number') return true;
     }
+    return false;
+  }
+
+  function setNumberShadow(input, value) {
+    if (!input || !input.connection || !input.connection.setShadowState) return;
+    input.connection.setShadowState({
+      type: 'atom_number',
+      fields: { NUM: String(value == null ? 0 : value) }
+    });
+  }
+
+  function plugValue(parent, inputName, expr) {
+    const input = parent.getInput(inputName);
+    if (!input || !input.connection) return;
+    const numericExpr = typeof expr === 'number' || (expr && expr.type === 'number');
+    if (expr == null || numericExpr) {
+      if (inputWantsNumber(input)) {
+        const n = !numericExpr
+          ? 0
+          : (typeof expr === 'number' ? expr : (expr.value == null ? 0 : expr.value));
+        setNumberShadow(input, n);
+      }
+      return;
+    }
+    if (inputWantsNumber(input)) setNumberShadow(input, 0);
+    const child = exprToBlock(expr);
+    if (!child) return;
+    if (child.outputConnection) input.connection.connect(child.outputConnection);
     if (!child.outputConnection || !child.outputConnection.isConnected()) child.dispose(false);
   }
 
