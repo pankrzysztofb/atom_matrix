@@ -34,32 +34,17 @@ static const int STICK_DEADZONE = 48;
 
 static const char *AP_SSID = "Atom-Studio";
 
-// Ten sam program, co startowy w edytorze: gałka L↕ kręci M1, A zamienia buźkę na serce.
+// Ten sam program, co startowy w edytorze: zielona kropka, przycisk Atoma zamienia ją w czerwone serce.
 static const char DEMO_JSON[] = R"json({
   "loops": [
     {
       "while": {"type": "bool", "value": true},
       "actions": [
         {
-          "type": "motor",
-          "channel": 1,
-          "speed": {
-            "type": "map",
-            "value": {"type": "axis", "axis": "L↕"},
-            "in": [-512, 511],
-            "out": [80, -80]
-          }
-        }
-      ]
-    },
-    {
-      "while": {"type": "bool", "value": true},
-      "actions": [
-        {
           "type": "if_else",
-          "condition": {"type": "btn_pressed", "btn": "A"},
+          "condition": {"type": "atom_pressed"},
           "then": [{"type": "matrix", "icon": "HEART", "color": "RED"}],
-          "else": [{"type": "matrix", "icon": "CIRCLE", "color": "GREEN"}]
+          "else": [{"type": "matrix", "icon": "DOT", "color": "GREEN"}]
         }
       ]
     }
@@ -132,6 +117,7 @@ static const char *BTN_NAMES[] = {
     "A", "B", "X", "Y", "L1", "R1", "L2", "R2", "UP", "DOWN", "LEFT", "RIGHT"
 };
 static const int BTN_COUNT = 12;
+// Krótsze niż tyle milisekund ląduje w logu jako glitch. Stanu przycisku to nie wstrzymuje.
 static const unsigned long BTN_DEBOUNCE_MS = 30;
 
 SemaphoreHandle_t padLock = nullptr;
@@ -471,27 +457,25 @@ void pollPadButtons() {
     }
     for (int i = 0; i < BTN_COUNT; i++) {
         bool raw = padSnap.rawBtn[i];
-        if (raw != btnLastRaw[i]) {
-            unsigned long held = now - btnChangeAt[i];
-            if (btnLastRaw[i] != btnStable[i] && held > 0 && held < BTN_DEBOUNCE_MS) {
-                btnGlitchN[i]++;
-                if (now - btnGlitchLogAt[i] > 400) {
-                    char line[56];
-                    snprintf(line, sizeof(line), "BTN %s glitch x%u %lums",
-                             BTN_NAMES[i], (unsigned)btnGlitchN[i], held);
-                    note(line);
-                    btnGlitchN[i] = 0;
-                    btnGlitchLogAt[i] = now;
-                }
+        if (raw == btnLastRaw[i]) continue;
+        unsigned long held = now - btnChangeAt[i];
+        if (held > 0 && held < BTN_DEBOUNCE_MS) {
+            btnGlitchN[i]++;
+            if (now - btnGlitchLogAt[i] > 400) {
+                char line[56];
+                snprintf(line, sizeof(line), "BTN %s glitch x%u %lums",
+                         BTN_NAMES[i], (unsigned)btnGlitchN[i], held);
+                note(line);
+                btnGlitchN[i] = 0;
+                btnGlitchLogAt[i] = now;
             }
-            btnLastRaw[i] = raw;
-            btnChangeAt[i] = now;
-        } else if (raw != btnStable[i] && now - btnChangeAt[i] >= BTN_DEBOUNCE_MS) {
-            btnStable[i] = raw;
-            char line[40];
-            snprintf(line, sizeof(line), "BTN %s %s", BTN_NAMES[i], raw ? "down" : "up");
-            note(line);
         }
+        btnLastRaw[i] = raw;
+        btnChangeAt[i] = now;
+        btnStable[i] = raw;
+        char line[40];
+        snprintf(line, sizeof(line), "BTN %s %s", BTN_NAMES[i], raw ? "down" : "up");
+        note(line);
     }
 }
 
@@ -617,7 +601,7 @@ void loadStoredOrDemo() {
         return;
     }
     loadProgramText(DEMO_JSON);
-    Serial.println("Program demo: galka L gora/dol -> silnik M1, przycisk A -> serce");
+    Serial.println("Program demo: zielona kropka, przycisk Atoma -> czerwone serce");
 }
 
 void saveProgram(const String &body) {
@@ -738,7 +722,7 @@ void pollButton() {
         downSince = 0;
         forgot = false;
     }
-    atomPressed = down && downSince != 0 && (millis() - downSince > 30) && !forgot;
+    atomPressed = down && !forgot;
 }
 
 void onConnectedController(ControllerPtr ctl) {
@@ -814,14 +798,13 @@ void setup() {
     BP32.setup(&onConnectedController, &onDisconnectedController);
 
     WiFi.mode(WIFI_AP_STA);
-    // Uśpienie modemu urywa Bluetooth w trakcie gry, szczególnie tryb D.
-    WiFi.setSleep(false);
+    // Ten rdzeń wywala się, gdy modem Wi-Fi nie śpi, a Bluetooth jest włączony.
+    WiFi.setSleep(true);
     // Radio zostaje przy padzie także po połączeniu. Edytor i tak odpytuje rzadko.
     esp_coex_preference_set(ESP_COEX_PREFER_BT);
     WiFi.setAutoReconnect(true);
     WiFi.setHostname("atom");
     WiFi.softAP(AP_SSID);
-    WiFi.setSleep(false);
     Serial.printf("Wi-Fi %s  http://%s\n", AP_SSID, WiFi.softAPIP().toString().c_str());
     if (WIFI_SSID[0]) {
         WiFi.begin(WIFI_SSID, WIFI_PASS);
@@ -897,7 +880,7 @@ void loop() {
     static unsigned long lastLog = 0;
     unsigned long now = millis();
 
-    if (now - lastTick >= 20) {
+    if (now - lastTick >= 10) {
         lastTick = now;
         // Długie wciśnięcie trzyma fioletowy błysk. Inaczej pętle chodzą także bez pada.
         if (now >= matrixHoldUntil) runProgram();

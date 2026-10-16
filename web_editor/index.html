@@ -203,6 +203,13 @@
     .btn-primary:hover { background: linear-gradient(90deg, #059669, #0d9488); }
     .btn-primary svg { width: 16px; height: 16px; }
     .btn-primary:disabled { opacity: 0.7; cursor: wait; }
+    .btn-primary.is-clean:disabled {
+      opacity: 1;
+      cursor: default;
+      background: #e2e8f0;
+      color: #64748b;
+      box-shadow: none;
+    }
     .btn-primary svg.spin { animation: atom-spin 0.7s linear infinite; }
     @keyframes atom-spin { to { transform: rotate(360deg); } }
     @media (max-width: 720px) {
@@ -674,7 +681,7 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/></svg>
         Podgląd JSON
       </button>
-      <button type="button" id="uploadBtn" class="btn btn-primary" onclick="uploadToRobot()">
+      <button type="button" id="uploadBtn" class="btn btn-primary" onclick="uploadToRobot()" title="Są zmiany, których nie ma na Atomie">
         <svg id="uploadIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>
         <span id="uploadBtnText">WGRAJ DO ROBOTA</span>
       </button>
@@ -722,7 +729,6 @@
     </category>
 
     <category name="Liczby" colour="#c9b6f2">
-      <block type="atom_number"><field name="NUM">0</field></block>
       <block type="math_map">
         <value name="VALUE"><shadow type="atom_number"><field name="NUM">0</field></shadow></value>
         <value name="FROM_LOW"><shadow type="atom_number"><field name="NUM">-512</field></shadow></value>
@@ -777,31 +783,9 @@
         <block type="logic_bool"><field name="BOOL">TRUE</field></block>
       </value>
       <statement name="DO">
-        <block type="motion_set_motor">
-          <field name="CHANNEL">1</field>
-          <value name="SPEED">
-            <block type="math_map">
-              <value name="VALUE">
-                <shadow type="atom_number"><field name="NUM">0</field></shadow>
-                <block type="gamepad_axis"><field name="AXIS">L↕</field></block>
-              </value>
-              <value name="FROM_LOW"><shadow type="atom_number"><field name="NUM">-512</field></shadow></value>
-              <value name="FROM_HIGH"><shadow type="atom_number"><field name="NUM">511</field></shadow></value>
-              <value name="TO_LOW"><shadow type="atom_number"><field name="NUM">80</field></shadow></value>
-              <value name="TO_HIGH"><shadow type="atom_number"><field name="NUM">-80</field></shadow></value>
-            </block>
-          </value>
-        </block>
-      </statement>
-    </block>
-    <block type="robot_while" x="28" y="250">
-      <value name="COND">
-        <block type="logic_bool"><field name="BOOL">TRUE</field></block>
-      </value>
-      <statement name="DO">
         <block type="logic_if_else">
           <value name="COND">
-            <block type="gamepad_button_pressed"><field name="BUTTON">A</field></block>
+            <block type="atom_button_pressed"></block>
           </value>
           <statement name="DO">
             <block type="atom_matrix_icon">
@@ -811,7 +795,7 @@
           </statement>
           <statement name="ELSE">
             <block type="atom_matrix_icon">
-              <field name="ICON">CIRCLE</field>
+              <field name="ICON">DOT</field>
               <field name="COLOR">GREEN</field>
             </block>
           </statement>
@@ -1774,6 +1758,95 @@
   });
 
   mainWorkspace = workspace;
+
+  function paintNumberShadow(block) {
+    if (!block || typeof block.isShadow !== 'function' || !block.isShadow()) return;
+    const parent = block.getParent && block.getParent();
+    if (!parent || !parent.getColourTertiary) return;
+    const well = parent.getColourTertiary();
+    if (!well) return;
+    const root = block.getSvgRoot && block.getSvgRoot();
+    if (!root || root.style.getPropertyValue('--atom-well') === well) return;
+    root.style.setProperty('--atom-well', well);
+    root.style.setProperty('--atom-well-edge', well);
+    root.__atomWell = well;
+    root.__atomEdge = well;
+    const path = block.pathObject && block.pathObject.svgPath;
+    if (path) {
+      path.setAttribute('fill', well);
+      path.setAttribute('stroke', well);
+    }
+    if (block.pathObject && block.pathObject.style) {
+      block.pathObject.style.colourSecondary = well;
+    }
+  }
+
+  function paintWorkspaceShadows(ws) {
+    if (!ws || !ws.getAllBlocks) return;
+    ws.getAllBlocks(false).forEach(paintNumberShadow);
+  }
+
+  function watchShadowColours(ws) {
+    if (!ws || ws.__atomShadowPaint) return;
+    ws.__atomShadowPaint = true;
+    ws.addChangeListener(function (event) {
+      if (!event) return;
+      const type = event.type;
+      if (type !== Blockly.Events.BLOCK_CREATE &&
+          type !== Blockly.Events.BLOCK_MOVE &&
+          type !== Blockly.Events.BLOCK_CHANGE) return;
+      paintWorkspaceShadows(ws);
+      requestAnimationFrame(function () { paintWorkspaceShadows(ws); });
+    });
+  }
+
+  if (Blockly.BlockSvg && Blockly.BlockSvg.prototype.render && !Blockly.BlockSvg.prototype.render.__atomWells) {
+    const origRender = Blockly.BlockSvg.prototype.render;
+    Blockly.BlockSvg.prototype.render = function (opt_bubble) {
+      const result = origRender.call(this, opt_bubble);
+      if (this.isShadow && this.isShadow()) paintNumberShadow(this);
+      else if (this.getChildren) {
+        this.getChildren(false).forEach(function (child) {
+          if (child.isShadow && child.isShadow()) paintNumberShadow(child);
+        });
+      }
+      return result;
+    };
+    Blockly.BlockSvg.prototype.render.__atomWells = true;
+  }
+
+  if (Blockly.zelos && Blockly.zelos.PathObject && Blockly.zelos.PathObject.prototype.updateShadow_) {
+    const pathProto = Blockly.zelos.PathObject.prototype;
+    const origShadow = pathProto.updateShadow_;
+    pathProto.updateShadow_ = function (isShadow) {
+      if (isShadow && this.svgRoot && this.svgRoot.__atomWell && this.style) {
+        this.style.colourSecondary = this.svgRoot.__atomWell;
+      }
+      origShadow.call(this, isShadow);
+      if (isShadow && this.svgRoot && this.svgRoot.__atomWell && this.svgPath) {
+        this.svgPath.setAttribute('fill', this.svgRoot.__atomWell);
+        this.svgPath.setAttribute('stroke', this.svgRoot.__atomEdge || this.svgRoot.__atomWell);
+      }
+    };
+  }
+
+  watchShadowColours(workspace);
+  const flyout = workspace.getFlyout && workspace.getFlyout();
+  if (flyout && flyout.getWorkspace) {
+    watchShadowColours(flyout.getWorkspace());
+    if (flyout.show && !flyout.show.__atomWells) {
+      const origShow = flyout.show;
+      flyout.show = function (xmlList) {
+        const result = origShow.apply(this, arguments);
+        const flyWs = this.getWorkspace && this.getWorkspace();
+        paintWorkspaceShadows(flyWs);
+        requestAnimationFrame(function () { paintWorkspaceShadows(flyWs); });
+        return result;
+      };
+      flyout.show.__atomWells = true;
+    }
+  }
+
   workspace.addChangeListener(function (event) {
     if (!event) return;
     const type = event.type;
@@ -1825,9 +1898,9 @@
       '.zelos-renderer.atompastel-theme .atom-help-field:hover text.blocklyText',
       '{opacity:0.9!important}',
 
-      /* Domyślna liczba w slocie: jasna pastylka, nie osobny klocek */
+      /* Domyślna liczba: wgłębienie w kolorze klocka, nie osobna pastylka */
       '.zelos-renderer.atompastel-theme .blocklyShadow .blocklyPath',
-      '{fill:#f4f0fb!important;stroke:#ddd0f4!important;stroke-width:1.5px!important;filter:none!important}',
+      '{fill:var(--atom-well,#dbe4f0)!important;stroke:var(--atom-well-edge,#c5d0e0)!important;stroke-width:1px!important;filter:none!important}',
       '.zelos-renderer.atompastel-theme .blocklyShadow .blocklyEditableText > rect,',
       '.zelos-renderer.atompastel-theme .blocklyShadow .blocklyFieldRect',
       '{fill:transparent!important;stroke:none!important}',
@@ -2102,13 +2175,52 @@
 
   window.closeJsonModal = closeJsonModal;
 
+  let uploadedProgram = null;
+  let uploadBusy = false;
+
+  function programKey() {
+    return JSON.stringify(generateRobotPayload());
+  }
+
+  function rememberUploadedProgram() {
+    uploadedProgram = programKey();
+    refreshUploadButton();
+  }
+
+  function refreshUploadButton() {
+    const btn = document.getElementById('uploadBtn');
+    const label = document.getElementById('uploadBtnText');
+    if (!btn || uploadBusy) return;
+    const dirty = uploadedProgram == null || programKey() !== uploadedProgram;
+    btn.disabled = !dirty;
+    btn.classList.toggle('is-clean', !dirty);
+    btn.title = dirty
+      ? 'Są zmiany, których nie ma na Atomie'
+      : 'Ten program już jest na Atomie';
+    if (label) label.textContent = dirty ? 'WGRAJ DO ROBOTA' : 'WGRANE';
+  }
+
+  workspace.addChangeListener(function (event) {
+    if (!event || uploadBusy) return;
+    const type = event.type;
+    if (type !== Blockly.Events.BLOCK_CREATE &&
+        type !== Blockly.Events.BLOCK_DELETE &&
+        type !== Blockly.Events.BLOCK_CHANGE &&
+        type !== Blockly.Events.BLOCK_MOVE) return;
+    refreshUploadButton();
+  });
+
   window.uploadToRobot = async function () {
     const payload = generateRobotPayload();
     const body = JSON.stringify(payload);
     const btn = document.getElementById('uploadBtn');
     const label = document.getElementById('uploadBtnText');
     const icon = document.getElementById('uploadIcon');
-    if (btn) btn.disabled = true;
+    uploadBusy = true;
+    if (btn) {
+      btn.disabled = true;
+      btn.classList.remove('is-clean');
+    }
     if (label) label.textContent = 'WGRYWANIE...';
     if (icon) icon.classList.add('spin');
 
@@ -2119,15 +2231,16 @@
         body: body
       });
       if (!res.ok) throw new Error('HTTP ' + res.status);
+      rememberUploadedProgram();
       showToast('Program wgrany do Atoma', 'Wysłano ' + body.length + ' B');
       pollStatus();
     } catch (err) {
       console.info('[Atom Studio] Symulacja uploadu:', payload);
       showToast('Program przygotowany', 'Brak sieci Atoma — dołącz Wi-Fi Atom-Studio. To tylko symulacja, ' + body.length + ' B');
     } finally {
-      if (btn) btn.disabled = false;
-      if (label) label.textContent = 'WGRAJ DO ROBOTA';
+      uploadBusy = false;
       if (icon) icon.classList.remove('spin');
+      refreshUploadButton();
     }
   };
 
@@ -2230,6 +2343,7 @@
     try {
       const dom = Blockly.utils.xml.textToDom(holder.outerHTML);
       Blockly.Xml.domToWorkspace(dom, workspace);
+      paintWorkspaceShadows(workspace);
     } catch (err) {
       console.error('[Atom Studio] Nie udało się wczytać programu startowego:', err);
     }
@@ -2428,6 +2542,7 @@
     } finally {
       Blockly.Events.enable();
     }
+    paintWorkspaceShadows(workspace);
     Blockly.svgResize(workspace);
   }
 
@@ -2460,9 +2575,12 @@
       const payload = await res.json();
       if (!payload || !Array.isArray(payload.loops)) throw new Error('program');
       buildWorkspaceFromProgram(payload);
+      rememberUploadedProgram();
     } catch (err) {
       console.info('[Atom Studio] Nie ma programu na Atomie, zostaje przykładowy.', err);
       loadStarterProgram();
+      uploadedProgram = null;
+      refreshUploadButton();
     }
   }
 
