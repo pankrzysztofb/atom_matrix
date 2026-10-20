@@ -716,6 +716,9 @@
       <block type="gamepad_axis"></block>
       <block type="atom_button_pressed"></block>
       <block type="pad_connected"></block>
+      <block type="atom_tilt"></block>
+      <block type="atom_gyro"></block>
+      <block type="atom_tick"></block>
     </category>
 
     <category name="Wyjścia" colour="#7eb8ff">
@@ -820,7 +823,7 @@
     vars: '#ffb086'
   };
 
-  const ROBOT_HOSTS = ['http://192.168.20.107', 'http://atom.local', 'http://192.168.4.1'];
+  const ROBOT_HOSTS = ['http://atom.local', 'http://192.168.4.1'];
 
   // Kolory takie jak na diodach Atoma. ink = ciemniejszy odcień, czytelny na białej pastylce.
   const MATRIX_COLORS = [
@@ -1265,6 +1268,32 @@
       lead: 'TRUE, gdy pad 8BitDo jest połączony. FALSE, gdy nie.',
       note: 'Włóż ten klocek w WHILE, a ta pętla ruszy tylko z padem. WHILE TRUE chodzi także bez niego.'
     },
+    tilt: {
+      kicker: 'Wejście',
+      title: 'Przechylenie',
+      lead: 'Liczba w stopniach. 0 to mniej więcej równo. Przechyl Atoma i zobacz, która oś rośnie.',
+      rows: [
+        ['X i Y', 'przechylenie w bok i przód–tył, około −90…90'],
+        ['Z', 'jak mocno leży na boku: 0 gdy stoi pionowo, bliżej 90 gdy leży']
+      ],
+      note: 'Do balansującego robota: MAP z przechylenia Y na moc silnika, albo porównanie z 0. Żyroskop (obrót) pomaga hamować, gdy robot szybko się kręci.'
+    },
+    gyro: {
+      kicker: 'Wejście',
+      title: 'Obrót',
+      lead: 'Jak szybko Atom się kręci, w stopniach na sekundę. Stojący spokojnie ≈ 0.',
+      rows: [
+        ['X Y Z', 'osie jak przy przechyleniu'],
+        ['Znak', 'w jedną stronę liczba jest dodatnia, w drugą ujemna']
+      ],
+      note: 'Przy balansie odejmij albo dodaj obrót do mocy silnika, żeby robot nie bujał się w kółko.'
+    },
+    tick: {
+      kicker: 'Wejście',
+      title: 'tick',
+      lead: 'Ile sekund minęło od poprzedniego przebiegu pętli. Zwykle około 0,01…0,02.',
+      note: 'Do stałego przyspieszenia: zmień prędkość o (przyspieszenie × tick), gdy przycisk wciśnięty. Bez tick moc zależałaby od tego, jak szybko kręci się pętla.'
+    },
     servo: {
       kicker: 'Wyjście',
       title: 'Serwo',
@@ -1559,6 +1588,43 @@
         { type: 'field_help', name: 'HELP', topic: 'pad_connected' }
       ],
       output: 'Boolean',
+      colour: C.inputs
+    },
+    {
+      type: 'atom_tilt',
+      message0: '%1 przechylenie %2 %3',
+      args0: [
+        glyphField(GLYPH_ATOM, 'Atom'),
+        {
+          type: 'field_dropdown',
+          name: 'AXIS',
+          options: [['X', 'X'], ['Y', 'Y'], ['Z', 'Z']]
+        },
+        { type: 'field_help', name: 'HELP', topic: 'tilt' }
+      ],
+      output: 'Number',
+      colour: C.inputs
+    },
+    {
+      type: 'atom_gyro',
+      message0: '%1 obrót %2 %3',
+      args0: [
+        glyphField(GLYPH_ATOM, 'Atom'),
+        {
+          type: 'field_dropdown',
+          name: 'AXIS',
+          options: [['X', 'X'], ['Y', 'Y'], ['Z', 'Z']]
+        },
+        { type: 'field_help', name: 'HELP', topic: 'gyro' }
+      ],
+      output: 'Number',
+      colour: C.inputs
+    },
+    {
+      type: 'atom_tick',
+      message0: 'tick %1',
+      args0: [{ type: 'field_help', name: 'HELP', topic: 'tick' }],
+      output: 'Number',
       colour: C.inputs
     },
     {
@@ -2029,6 +2095,12 @@
         return { type: 'atom_pressed' };
       case 'pad_connected':
         return { type: 'pad_connected' };
+      case 'atom_tilt':
+        return { type: 'tilt', axis: block.getFieldValue('AXIS') };
+      case 'atom_gyro':
+        return { type: 'gyro', axis: block.getFieldValue('AXIS') };
+      case 'atom_tick':
+        return { type: 'tick' };
       case 'var_get':
         return { type: 'var', name: String(block.getFieldValue('NAME') || '').trim() };
       case 'math_map':
@@ -2291,8 +2363,24 @@
     let text = 'Atom';
     if (typeof data.voltage === 'number') {
       text += ' · ' + data.voltage.toFixed(2) + ' V';
-      if (data.voltage >= 3.0 && data.voltage <= 4.4) {
+      // Przy ładowaniu napięcie jest podbite — % z krzywej OCV myli.
+      if (data.charging !== true && data.voltage >= 3.0 && data.voltage <= 4.4) {
         text += ' · ~' + cellPercent(data.voltage) + '%';
+      }
+      if (data.switchHint === 'off') {
+        text += ' · USB, baza OFF?';
+      } else if (data.charging === true) {
+        text += ' · ładuje';
+        if (typeof data.current === 'number') {
+          text += ' ' + Math.abs(data.current).toFixed(2) + ' A';
+        }
+      } else if (data.charging === false && typeof data.current === 'number' &&
+                 Math.abs(data.current) >= 0.03) {
+        text += ' · ' + Math.abs(data.current).toFixed(2) + ' A';
+      }
+      if (data.charging !== true && data.switchHint !== 'off' &&
+          data.voltage > 0 && data.voltage < 3.40) {
+        text += ' · bateria niska!';
       }
     }
     return text;
@@ -2427,6 +2515,12 @@
         return freshBlock('atom_button_pressed');
       case 'pad_connected':
         return freshBlock('pad_connected');
+      case 'tilt':
+        return freshBlock('atom_tilt', { AXIS: expr.axis || 'Y' });
+      case 'gyro':
+        return freshBlock('atom_gyro', { AXIS: expr.axis || 'Y' });
+      case 'tick':
+        return freshBlock('atom_tick');
       case 'var':
         return freshBlock('var_get', { NAME: expr.name || '' });
       case 'map': {

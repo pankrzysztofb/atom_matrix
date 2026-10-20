@@ -8,15 +8,21 @@
 #include <WebServer.h>
 #include <WiFi.h>
 #include <Wire.h>
+#include <math.h>
+#include <SparkFun_BMI270_Arduino_Library.h>
 #include "esp_coexist.h"
+#include "esp_wifi.h"
 #include <freertos/semphr.h>
 
 #if __has_include("wifi_secrets.h")
 #include "wifi_secrets.h"
-#endif
-#ifndef WIFI_SSID
-#define WIFI_SSID ""
-#define WIFI_PASS ""
+#else
+struct WifiCred {
+    const char *ssid;
+    const char *pass;
+};
+static const WifiCred WIFI_NETWORKS[] = {{nullptr, nullptr}};
+static const size_t WIFI_NETWORK_COUNT = 0;
 #endif
 
 /* Atom Studio — M5Atom Matrix v1.1 na Atomic Motion v1.2.
@@ -30,7 +36,7 @@ static const int NUM_LEDS = 25;
 static const int BUTTON_PIN = 39;
 static const uint8_t MOTION_ADDR = 0x38;
 static const uint8_t INA_ADDR = 0x40;
-static const int STICK_DEADZONE = 48;
+static const uint8_t IMU_ADDR = 0x68;
 
 static const char *AP_SSID = "Atom-Studio";
 
@@ -60,8 +66,22 @@ JsonDocument program;
 bool editorOk = false;
 bool motionOk = false;
 bool inaOk = false;
+bool imuOk = false;
+bool imuIsBmi270 = false;
 bool atomPressed = false;
+// Przechylenie X/Y (stopnie) z filtrem accel+gyro; Z = odchylenie od pionu.
+float tiltDeg[3];
+float gyroDps[3];
+bool imuAngleReady = false;
+unsigned long imuLastUs = 0;
+BMI270 bmi270;
+// Czas od poprzedniego przebiegu programu (s). Do prędkość += a * tick.
+float loopTickSec = 0.01f;
+bool programUsesImu = false;
+bool matrixDirty = true;
+size_t homeNetIndex = 0;
 float batteryVolts = -1;
+float batteryAmps = 0;  // INA226: po korekcie znaku + = ładowanie (Rshunt 0.02 Ω)
 unsigned long matrixHoldUntil = 0;
 
 struct VarSlot {
@@ -102,7 +122,7 @@ bool frameMotorSet[2];
 int lastMotorLog[2] = {0, 0};
 int sentServo[4] = {-999, -999, -999, -999};
 int loggedServo[4] = {-999, -999, -999, -999};
-unsigned long lastServoWriteAt[4] = {0, 0, 0, 0};
+int sentMotor[2] = {-999, -999};
 
 // Ostatnie zdarzenia sesji. Po resecie (wtyczka USB) lecą na Serial,
 // a na żywo są pod http://atom.local/api/log
@@ -151,12 +171,18 @@ unsigned long btnGlitchLogAt[BTN_COUNT];
 void note(const char *msg);
 void saveLog();
 
-void note(const char *msg) {
+void noteToRing(const char *msg, bool toSerial) {
     snprintf(logRing[logNext], LOG_LEN, "%lu %s", millis(), msg);
-    Serial.println(logRing[logNext]);
+    if (toSerial) Serial.println(logRing[logNext]);
     logNext = (logNext + 1) % LOG_LINES;
     if (logFilled < LOG_LINES) logFilled++;
     logDirty = true;
+}
+
+void note(const char *msg) {
+    // Przy padzie zero UART — USB-Serial + monitor z Maca potrafią zjeść timing BT
+    // (dziś na baterii bez USB śmigało; przy wpiętym USB były lagi).
+    noteToRing(msg, !padSnap.connected);
 }
 
 void saveLog() {
@@ -187,9 +213,11 @@ void loadLog() {
 }
 
 void dumpLog() {
-    Serial.println("--- log sesji ---");
+    Serial.println("--- log sesji (ostatnie) ---");
+    const int show = logFilled < 40 ? logFilled : 40;
     int start = (logFilled == LOG_LINES) ? logNext : 0;
-    for (int i = 0; i < logFilled; i++) Serial.println(logRing[(start + i) % LOG_LINES]);
+    start = (start + (logFilled - show) + LOG_LINES) % LOG_LINES;
+    for (int i = 0; i < show; i++) Serial.println(logRing[(start + i) % LOG_LINES]);
     Serial.println("---");
 }
 
@@ -205,12 +233,13 @@ String logText() {
     return body;
 }
 
-// Wołane z wątku Bluetooth, który już trzyma padLock.
-void pushBtNoteLocked(const char *text) {
+void pushBtNote(const char *text) {
+    if (padLock && xSemaphoreTake(padLock, pdMS_TO_TICKS(10)) != pdTRUE) return;
     strncpy(btNotes[btNoteW].text, text, sizeof(btNotes[btNoteW].text) - 1);
     btNotes[btNoteW].text[sizeof(btNotes[btNoteW].text) - 1] = '\0';
     btNoteW = (btNoteW + 1) % 8;
     if (btNoteW == btNoteR) btNoteR = (btNoteR + 1) % 8;
+    if (padLock) xSemaphoreGive(padLock);
 }
 
 void addCors() {
@@ -229,6 +258,146 @@ bool i2cPresent(uint8_t addr) {
     return Wire.endTransmission() == 0;
 }
 
+bool imuWrite(uint8_t reg, uint8_t value) {
+    Wire.beginTransmission(IMU_ADDR);
+    Wire.write(reg);
+    Wire.write(value);
+    return Wire.endTransmission() == 0;
+}
+
+bool imuReadBytes(uint8_t reg, uint8_t *buf, uint8_t n) {
+    Wire.beginTransmission(IMU_ADDR);
+    Wire.write(reg);
+    if (Wire.endTransmission(true) != 0) return false;
+    uint8_t got = Wire.requestFrom((int)IMU_ADDR, (int)n);
+    if (got != n) return false;
+    for (uint8_t i = 0; i < n; i++) buf[i] = Wire.read();
+    return true;
+}
+
+void scanI2c() {
+    Serial.print("I2C:");
+    int found = 0;
+    for (uint8_t addr = 1; addr < 127; addr++) {
+        Wire.beginTransmission(addr);
+        if (Wire.endTransmission() == 0) {
+            Serial.printf(" 0x%02X", addr);
+            found++;
+        }
+    }
+    if (!found) Serial.print(" (brak)");
+    Serial.println();
+}
+
+void updateTiltFromAccelGyro(float fax, float fay, float faz) {
+    float accelX = atan2f(fay, faz) * 57.2957795f;
+    float accelY = atan2f(-fax, sqrtf(fay * fay + faz * faz)) * 57.2957795f;
+    float accelZ = atan2f(sqrtf(fax * fax + fay * fay), faz) * 57.2957795f;
+
+    unsigned long now = micros();
+    float dt = imuLastUs ? (now - imuLastUs) * 1e-6f : 0.01f;
+    if (dt <= 0.0f || dt > 0.2f) dt = 0.01f;
+    imuLastUs = now;
+
+    if (!imuAngleReady) {
+        tiltDeg[0] = accelX;
+        tiltDeg[1] = accelY;
+        tiltDeg[2] = accelZ;
+        imuAngleReady = true;
+    } else {
+        // Filtr komplementarny: żyro trzyma dynamikę, accel poprawia dryf.
+        tiltDeg[0] = 0.98f * (tiltDeg[0] + gyroDps[0] * dt) + 0.02f * accelX;
+        tiltDeg[1] = 0.98f * (tiltDeg[1] + gyroDps[1] * dt) + 0.02f * accelY;
+        tiltDeg[2] = 0.90f * tiltDeg[2] + 0.10f * accelZ;
+    }
+}
+
+bool initMpu6886() {
+    imuWrite(0x6B, 0x00);
+    delay(10);
+    imuWrite(0x6B, 0x80);
+    delay(100);
+    imuWrite(0x6B, 0x01);
+    delay(10);
+    uint8_t who = 0;
+    if (!imuReadBytes(0x75, &who, 1)) return false;
+    if (who != 0x19 && who != 0x68) return false;
+    imuWrite(0x1C, 0x10); // ±8 g
+    imuWrite(0x1B, 0x18); // ±2000 °/s
+    imuWrite(0x1A, 0x01);
+    imuWrite(0x19, 0x05);
+    Serial.printf("IMU MPU6886 OK (WHO=0x%02X)\n", who);
+    return true;
+}
+
+bool initImu() {
+    imuIsBmi270 = false;
+    uint8_t chip = 0;
+    if (!imuReadBytes(0x00, &chip, 1)) {
+        Serial.println("IMU: brak 0x68");
+        return false;
+    }
+    // Nowsze Atomy mają BMI270 (CHIP_ID=0x24), starsze MPU6886.
+    if (chip == 0x24) {
+        if (bmi270.beginI2C(IMU_ADDR, Wire) != BMI2_OK) {
+            Serial.println("IMU BMI270: init fail");
+            return false;
+        }
+        imuIsBmi270 = true;
+        Serial.println("IMU BMI270 OK");
+        return true;
+    }
+    if (initMpu6886()) return true;
+    Serial.printf("IMU nieznany (0x00=0x%02X)\n", chip);
+    return false;
+}
+
+void pollImu() {
+    if (!imuOk) return;
+    float fax, fay, faz;
+    if (imuIsBmi270) {
+        if (bmi270.getSensorData() != BMI2_OK) return;
+        fax = bmi270.data.accelX;
+        fay = bmi270.data.accelY;
+        faz = bmi270.data.accelZ;
+        gyroDps[0] = bmi270.data.gyroX;
+        gyroDps[1] = bmi270.data.gyroY;
+        gyroDps[2] = bmi270.data.gyroZ;
+    } else {
+        uint8_t raw[14];
+        if (!imuReadBytes(0x3B, raw, 14)) return;
+        int16_t ax = (int16_t)((raw[0] << 8) | raw[1]);
+        int16_t ay = (int16_t)((raw[2] << 8) | raw[3]);
+        int16_t az = (int16_t)((raw[4] << 8) | raw[5]);
+        int16_t gx = (int16_t)((raw[8] << 8) | raw[9]);
+        int16_t gy = (int16_t)((raw[10] << 8) | raw[11]);
+        int16_t gz = (int16_t)((raw[12] << 8) | raw[13]);
+        fax = ax / 4096.0f;
+        fay = ay / 4096.0f;
+        faz = az / 4096.0f;
+        gyroDps[0] = gx / 16.4f;
+        gyroDps[1] = gy / 16.4f;
+        gyroDps[2] = gz / 16.4f;
+    }
+    updateTiltFromAccelGyro(fax, fay, faz);
+}
+
+float tiltOf(const char *axis) {
+    if (!imuOk) return 0;
+    if (!strcmp(axis, "X")) return tiltDeg[0];
+    if (!strcmp(axis, "Y")) return tiltDeg[1];
+    if (!strcmp(axis, "Z")) return tiltDeg[2];
+    return 0;
+}
+
+float gyroOf(const char *axis) {
+    if (!imuOk) return 0;
+    if (!strcmp(axis, "X")) return gyroDps[0];
+    if (!strcmp(axis, "Y")) return gyroDps[1];
+    if (!strcmp(axis, "Z")) return gyroDps[2];
+    return 0;
+}
+
 void writeMotion(uint8_t reg, uint8_t value) {
     if (!motionOk) return;
     Wire.beginTransmission(MOTION_ADDR);
@@ -242,7 +411,10 @@ void applyMotor(int channel, int speed) {
     if (channel > 2) channel = 2;
     if (speed > 127) speed = 127;
     if (speed < -127) speed = -127;
-    writeMotion(0x20 + (channel - 1), (uint8_t)(int8_t)speed);
+    int idx = channel - 1;
+    if (sentMotor[idx] == speed) return;
+    sentMotor[idx] = speed;
+    writeMotion(0x20 + idx, (uint8_t)(int8_t)speed);
 }
 
 void stopMotors() {
@@ -254,8 +426,8 @@ void resetServoCache() {
     for (int i = 0; i < 4; i++) {
         sentServo[i] = -999;
         loggedServo[i] = -999;
-        lastServoWriteAt[i] = 0;
     }
+    sentMotor[0] = sentMotor[1] = -999;
 }
 
 void applyServo(int channel, int angle) {
@@ -265,16 +437,16 @@ void applyServo(int channel, int angle) {
     if (angle > 180) angle = 180;
     int idx = channel - 1;
     if (sentServo[idx] == angle) return;
+    // I2C od razu przy każdej zmianie kąta — bez żadnego throttle.
     sentServo[idx] = angle;
     writeMotion((uint8_t)idx, (uint8_t)angle);
-    unsigned long now = millis();
-    bool step = lastServoWriteAt[idx] == 0 || now - lastServoWriteAt[idx] > 180;
-    lastServoWriteAt[idx] = now;
-    if (step || abs(angle - loggedServo[idx]) >= 12) {
+    if (loggedServo[idx] != angle) {
         loggedServo[idx] = angle;
         char line[32];
         snprintf(line, sizeof(line), "SERVO %d %d", channel, angle);
-        note(line);
+        // Do ringa (/api/log) każda zmiana; Serial pomijamy — przy gałce 200 Hz
+        // println blokowałby pętlę i dawał „czasem lag”.
+        noteToRing(line, false);
     }
 }
 
@@ -289,7 +461,15 @@ void endFrame() {
         applyMotor(i + 1, speed);
         lastMotorLog[i] = speed;
     }
+    // NeoPixel show() blokuje przerwania — bez pada od razu; z padem max co ~80 ms,
+    // żeby przycisk pada nadal zmieniał matrycę, a BT nie dostawał show co 5 ms.
+    if (!matrixDirty) return;
+    static unsigned long lastMatrixShow = 0;
+    unsigned long t = millis();
+    if (padSnap.connected && t - lastMatrixShow < 80) return;
     matrix.show();
+    matrixDirty = false;
+    lastMatrixShow = t;
 }
 
 void queueMotor(int channel, int speed) {
@@ -321,26 +501,41 @@ static const uint8_t CHICKEN_PX[25] = {
 };
 
 void drawIcon(const char *name, const char *colorName) {
+    static char lastName[24] = "";
+    static char lastColor[16] = "";
+    const char *n = name ? name : "";
+    const char *c = colorName ? colorName : "GREEN";
+    if (!strcmp(lastName, n) && !strcmp(lastColor, c) && !matrixDirty) return;
+    strncpy(lastName, n, sizeof(lastName) - 1);
+    lastName[sizeof(lastName) - 1] = '\0';
+    strncpy(lastColor, c, sizeof(lastColor) - 1);
+    lastColor[sizeof(lastColor) - 1] = '\0';
+
     matrix.clear();
-    if (name && !strcmp(name, "CHICKEN")) {
+    if (n[0] && !strcmp(n, "CHICKEN")) {
         for (int i = 0; i < NUM_LEDS; i++) {
             if (CHICKEN_PX[i] == 1) matrix.setPixelColor(i, matrix.Color(255, 190, 0));
             else if (CHICKEN_PX[i] == 2) matrix.setPixelColor(i, matrix.Color(255, 90, 0));
         }
+        matrixDirty = true;
         return;
     }
     const uint8_t *pixels = nullptr;
     for (size_t i = 0; i < sizeof(ICONS) / sizeof(ICONS[0]); i++) {
-        if (!strcmp(ICONS[i].name, name)) {
+        if (!strcmp(ICONS[i].name, n)) {
             pixels = ICONS[i].pixels;
             break;
         }
     }
-    uint32_t color = colorOf(colorName ? colorName : "GREEN");
-    if (!pixels) return;
+    uint32_t color = colorOf(c);
+    if (!pixels) {
+        matrixDirty = true;
+        return;
+    }
     for (int i = 0; i < NUM_LEDS; i++) {
         if (pixels[i]) matrix.setPixelColor(i, color);
     }
+    matrixDirty = true;
 }
 
 float getVar(const char *name) {
@@ -374,13 +569,11 @@ bool padConnected() {
 
 int axisOf(const char *name) {
     if (!padSnap.connected || !name) return 0;
-    int raw = 0;
-    if (!strcmp(name, "L↔") || !strcmp(name, "LX")) raw = padSnap.axis[0];
-    else if (!strcmp(name, "L↕") || !strcmp(name, "LY")) raw = padSnap.axis[1];
-    else if (!strcmp(name, "R↔") || !strcmp(name, "RX")) raw = padSnap.axis[2];
-    else if (!strcmp(name, "R↕") || !strcmp(name, "RY")) raw = padSnap.axis[3];
-    if (abs(raw) < STICK_DEADZONE) return 0;
-    return raw;
+    if (!strcmp(name, "L↔") || !strcmp(name, "LX")) return padSnap.axis[0];
+    if (!strcmp(name, "L↕") || !strcmp(name, "LY")) return padSnap.axis[1];
+    if (!strcmp(name, "R↔") || !strcmp(name, "RX")) return padSnap.axis[2];
+    if (!strcmp(name, "R↕") || !strcmp(name, "RY")) return padSnap.axis[3];
+    return 0;
 }
 
 bool buttonOf(const char *name) {
@@ -391,8 +584,8 @@ bool buttonOf(const char *name) {
     return false;
 }
 
-void capturePad() {
-    if (!padLock || xSemaphoreTake(padLock, pdMS_TO_TICKS(8)) != pdTRUE) return;
+// Snapshot pada — wołane z btTask zaraz po BP32.update(), pod padLock.
+void snapshotPadFromController() {
     bool connected = myController && myController->isConnected();
     padSnap.connected = connected;
     if (!connected) {
@@ -400,30 +593,34 @@ void capturePad() {
         memset(padSnap.axis, 0, sizeof(padSnap.axis));
         padSnap.model[0] = '\0';
         padSnap.battery = 0;
-    } else {
-        strncpy(padSnap.model, myController->getModelName().c_str(), sizeof(padSnap.model) - 1);
-        padSnap.model[sizeof(padSnap.model) - 1] = '\0';
-        padSnap.battery = myController->battery();
-        padSnap.axis[0] = myController->axisX();
-        padSnap.axis[1] = myController->axisY();
-        padSnap.axis[2] = myController->axisRX();
-        padSnap.axis[3] = myController->axisRY();
-        // Tryb S zgłasza układ Nintendo (A po prawej). Na obudowie Lite 2 litery są jak w Xboxie.
-        bool nintendo = myController->getModel() == Controller::CONTROLLER_TYPE_SwitchProController;
-        uint8_t dpad = myController->dpad();
-        padSnap.rawBtn[0] = nintendo ? myController->b() : myController->a();
-        padSnap.rawBtn[1] = nintendo ? myController->a() : myController->b();
-        padSnap.rawBtn[2] = nintendo ? myController->y() : myController->x();
-        padSnap.rawBtn[3] = nintendo ? myController->x() : myController->y();
-        padSnap.rawBtn[4] = myController->l1();
-        padSnap.rawBtn[5] = myController->r1();
-        padSnap.rawBtn[6] = myController->l2();
-        padSnap.rawBtn[7] = myController->r2();
-        padSnap.rawBtn[8] = dpad & DPAD_UP;
-        padSnap.rawBtn[9] = dpad & DPAD_DOWN;
-        padSnap.rawBtn[10] = dpad & DPAD_LEFT;
-        padSnap.rawBtn[11] = dpad & DPAD_RIGHT;
+        return;
     }
+    strncpy(padSnap.model, myController->getModelName().c_str(), sizeof(padSnap.model) - 1);
+    padSnap.model[sizeof(padSnap.model) - 1] = '\0';
+    padSnap.battery = myController->battery();
+    padSnap.axis[0] = myController->axisX();
+    padSnap.axis[1] = myController->axisY();
+    padSnap.axis[2] = myController->axisRX();
+    padSnap.axis[3] = myController->axisRY();
+    // Tryb S zgłasza układ Nintendo (A po prawej). Na obudowie Lite 2 litery są jak w Xboxie.
+    bool nintendo = myController->getModel() == Controller::CONTROLLER_TYPE_SwitchProController;
+    uint8_t dpad = myController->dpad();
+    padSnap.rawBtn[0] = nintendo ? myController->b() : myController->a();
+    padSnap.rawBtn[1] = nintendo ? myController->a() : myController->b();
+    padSnap.rawBtn[2] = nintendo ? myController->y() : myController->x();
+    padSnap.rawBtn[3] = nintendo ? myController->x() : myController->y();
+    padSnap.rawBtn[4] = myController->l1();
+    padSnap.rawBtn[5] = myController->r1();
+    padSnap.rawBtn[6] = myController->l2();
+    padSnap.rawBtn[7] = myController->r2();
+    padSnap.rawBtn[8] = dpad & DPAD_UP;
+    padSnap.rawBtn[9] = dpad & DPAD_DOWN;
+    padSnap.rawBtn[10] = dpad & DPAD_LEFT;
+    padSnap.rawBtn[11] = dpad & DPAD_RIGHT;
+}
+
+void drainBtNotes() {
+    if (!padLock || xSemaphoreTake(padLock, pdMS_TO_TICKS(2)) != pdTRUE) return;
     char pending[8][56];
     int pendingCount = 0;
     while (btNoteR != btNoteW && pendingCount < 8) {
@@ -433,10 +630,7 @@ void capturePad() {
         pendingCount++;
     }
     xSemaphoreGive(padLock);
-    for (int i = 0; i < pendingCount; i++) {
-        note(pending[i]);
-        saveLog();
-    }
+    for (int i = 0; i < pendingCount; i++) note(pending[i]);
 }
 
 void pollPadButtons() {
@@ -492,6 +686,9 @@ float numOf(JsonVariant v) {
     if (!strcmp(type, "number")) return o["value"] | 0.0f;
     if (!strcmp(type, "bool")) return (o["value"] | false) ? 1.0f : 0.0f;
     if (!strcmp(type, "axis")) return (float)axisOf(o["axis"] | "");
+    if (!strcmp(type, "tilt")) return tiltOf(o["axis"] | "Y");
+    if (!strcmp(type, "gyro")) return gyroOf(o["axis"] | "Y");
+    if (!strcmp(type, "tick")) return loopTickSec;
     if (!strcmp(type, "var")) return getVar(o["name"] | "");
     if (!strcmp(type, "map")) {
         float x = numOf(o["value"]);
@@ -589,6 +786,8 @@ bool loadProgramText(const char *text) {
     memset(vars, 0, sizeof(vars));
     resetServoCache();
     stopMotors();
+    // Szybki skan JSON — bez IMU I2C nie bije po radiu BT.
+    programUsesImu = text && (strstr(text, "\"tilt\"") || strstr(text, "\"gyro\""));
     return true;
 }
 
@@ -610,10 +809,19 @@ void saveProgram(const String &body) {
     prefs.end();
 }
 
+bool powerHintUsbSwitchOff();
+
 void handleStatus() {
     char volt[16];
     if (batteryVolts >= 2.0f && batteryVolts <= 5.2f) snprintf(volt, sizeof(volt), "%.2f", batteryVolts);
     else snprintf(volt, sizeof(volt), "null");
+    char amps[16];
+    if (inaOk) snprintf(amps, sizeof(amps), "%.3f", batteryAmps);
+    else snprintf(amps, sizeof(amps), "null");
+    // |I| > 30 mA: + = ładowanie, − = rozładowanie (kierunek jak M5); ~0 → null.
+    const char *charge =
+        !inaOk ? "null" : (batteryAmps > 0.03f ? "true" : (batteryAmps < -0.03f ? "false" : "null"));
+    const char *switchHint = powerHintUsbSwitchOff() ? "\"off\"" : "null";
     char ip[16] = "";
     if (WiFi.status() == WL_CONNECTED) {
         strncpy(ip, WiFi.localIP().toString().c_str(), sizeof(ip) - 1);
@@ -626,16 +834,23 @@ void handleStatus() {
         uint8_t raw = (uint8_t)padSnap.battery;
         if (raw > 0) snprintf(padBat, sizeof(padBat), "%u", (unsigned)((raw - 1) * 100 / 254));
     }
-    char body[320];
+    char body[480];
     snprintf(body, sizeof(body),
-             "{\"pad\":%s,\"model\":%s%s%s,\"padBattery\":%s,\"voltage\":%s,\"motion\":%s,\"ssid\":\"Atom-Studio\",\"ip\":%s%s%s}",
+             "{\"pad\":%s,\"model\":%s%s%s,\"padBattery\":%s,\"voltage\":%s,\"current\":%s,\"charging\":%s,"
+             "\"switchHint\":%s,\"motion\":%s,\"imu\":%s,"
+             "\"tilt\":[%.1f,%.1f,%.1f],\"ssid\":\"Atom-Studio\",\"ip\":%s%s%s}",
              padConnected() ? "true" : "false",
              model[0] ? "\"" : "",
              model[0] ? model : "null",
              model[0] ? "\"" : "",
              padBat,
              volt,
+             amps,
+             charge,
+             switchHint,
              motionOk ? "true" : "false",
+             imuOk ? "true" : "false",
+             tiltDeg[0], tiltDeg[1], tiltDeg[2],
              ip[0] ? "\"" : "",
              ip[0] ? ip : "null",
              ip[0] ? "\"" : "");
@@ -678,6 +893,13 @@ void handleLog() {
     server.send(200, "text/plain; charset=utf-8", logText());
 }
 
+void handleBtForget() {
+    forgetBtRequested = true;
+    BP32.enableNewBluetoothConnections(true);
+    note("BT forget");
+    sendJson(200, "{\"ok\":true}");
+}
+
 void handleEditorRoot() {
     if (!editorOk) {
         server.send(503, "text/plain", "Edytor nie jest wgrany");
@@ -693,14 +915,50 @@ void handleEditorRoot() {
     file.close();
 }
 
+bool inaRead16(uint8_t reg, uint16_t *out) {
+    Wire.beginTransmission(INA_ADDR);
+    Wire.write(reg);
+    if (Wire.endTransmission() != 0) return false;
+    if (Wire.requestFrom(INA_ADDR, (uint8_t)2) != 2) return false;
+    *out = ((uint16_t)Wire.read() << 8) | Wire.read();
+    return true;
+}
+
 void readBattery() {
     if (!inaOk) return;
-    Wire.beginTransmission(INA_ADDR);
-    Wire.write(0x02);
-    if (Wire.endTransmission() != 0) return;
-    if (Wire.requestFrom(INA_ADDR, (uint8_t)2) != 2) return;
-    uint16_t raw = ((uint16_t)Wire.read() << 8) | Wire.read();
-    batteryVolts = raw * 0.00125f;
+    uint16_t busRaw = 0;
+    if (!inaRead16(0x02, &busRaw)) return;
+    batteryVolts = busRaw * 0.00125f;
+    // Surowy shunt (LSB 2.5 µV), R = 0.02 Ω jak w M5AtomicMotion::calibrate(0.02, …).
+    uint16_t shuntRaw = 0;
+    if (!inaRead16(0x01, &shuntRaw)) return;
+    float vShunt = (int16_t)shuntRaw * 0.0000025f;
+    // Na Motion Base kierunek bocznika jest odwrotny do „+ = charge” z notatek M5.
+    batteryAmps = -(vShunt / 0.02f);
+}
+
+// USB zasila Atom, a INA widzi szynę ~4.21 V bez prądu ładowania —
+// typowe przy przełączniku bazy OFF (ogniwo odcięte, cut-off ładowania to 4.14 V).
+bool powerHintUsbSwitchOff() {
+    return inaOk && batteryVolts >= 4.20f && fabsf(batteryAmps) < 0.08f;
+}
+
+void drawUsbSwitchOffHint() {
+    // Statyczny czerwony X — USB jest, baza OFF (nie ładuje).
+    matrix.clear();
+    uint32_t c = matrix.Color(220, 0, 0);
+    static const uint8_t px[] = {
+        1, 0, 0, 0, 1,
+        0, 1, 0, 1, 0,
+        0, 0, 1, 0, 0,
+        0, 1, 0, 1, 0,
+        1, 0, 0, 0, 1
+    };
+    for (int i = 0; i < NUM_LEDS; i++) {
+        if (px[i]) matrix.setPixelColor(i, c);
+    }
+    matrix.show();
+    matrixDirty = false;
 }
 
 void pollButton() {
@@ -733,9 +991,10 @@ void onConnectedController(ControllerPtr ctl) {
     padSawData = false;
     // Skanowanie w trakcie gry zjada radio i zrywa tryb D.
     BP32.enableNewBluetoothConnections(false);
+    // Wi-Fi zostaje (STA + mDNS + HTTP) — bez odcinania przy padzie.
     char line[56];
     snprintf(line, sizeof(line), "PAD on %s", ctl->getModelName().c_str());
-    pushBtNoteLocked(line);
+    pushBtNote(line);
 }
 
 void onDisconnectedController(ControllerPtr ctl) {
@@ -746,25 +1005,29 @@ void onDisconnectedController(ControllerPtr ctl) {
     char line[56];
     snprintf(line, sizeof(line), "PAD off po %lus data=%d", dur, padSawData ? 1 : 0);
     padSawData = false;
-    pushBtNoteLocked(line);
+    pushBtNote(line);
     BP32.enableNewBluetoothConnections(true);
 }
 
 void btTask(void *) {
     for (;;) {
-        if (padLock && xSemaphoreTake(padLock, pdMS_TO_TICKS(20)) == pdTRUE) {
-            if (forgetBtRequested) {
-                forgetBtRequested = false;
-                BP32.forgetBluetoothKeys();
-                BP32.enableNewBluetoothConnections(true);
-            }
-            BP32.update();
+        if (forgetBtRequested && padLock &&
+            xSemaphoreTake(padLock, pdMS_TO_TICKS(5)) == pdTRUE) {
+            forgetBtRequested = false;
+            BP32.forgetBluetoothKeys();
+            BP32.enableNewBluetoothConnections(true);
+            xSemaphoreGive(padLock);
+        }
+        // update() bez locka — wcześniej trzymanie mutexa w trakcie update blokowało główny loop.
+        BP32.update();
+        if (padLock && xSemaphoreTake(padLock, pdMS_TO_TICKS(2)) == pdTRUE) {
+            snapshotPadFromController();
             if (myController && myController->isConnected() && myController->hasData()) {
                 padSawData = true;
             }
             xSemaphoreGive(padLock);
         }
-        vTaskDelay(pdMS_TO_TICKS(5));
+        vTaskDelay(pdMS_TO_TICKS(1));
     }
 }
 
@@ -780,37 +1043,58 @@ void setup() {
     matrix.show();
 
     Wire.begin(25, 21);
-    Wire.setClock(100000);
+    // 400 kHz — Atomic Motion / typowy M5; 100 kHz wydłużało każdy zapis servo/motor.
+    Wire.setClock(400000);
+    delay(20);
+    scanI2c();
     motionOk = i2cPresent(MOTION_ADDR);
     inaOk = i2cPresent(INA_ADDR);
-    Serial.printf("Baza ruchu (0x38): %s, bateria (0x40): %s\n",
+    imuOk = initImu();
+    Serial.printf("Baza ruchu (0x38): %s, bateria (0x40): %s, IMU: %s\n",
                   motionOk ? "tak" : "brak",
-                  inaOk ? "tak" : "brak");
+                  inaOk ? "tak" : "brak",
+                  imuOk ? "tak" : "brak");
     if (inaOk) {
+        // Config jak M5: avg16, conv 1.1 ms, continuous shunt+bus.
         Wire.beginTransmission(INA_ADDR);
         Wire.write(0x00);
         Wire.write(0x41);
         Wire.write(0x27);
+        Wire.endTransmission();
+        // Kalibracja prądu: Rshunt 0.02 Ω, iMax 8.192 A (M5AtomicMotion).
+        // CAL = 0.00512 / (currentLSB * R) przy currentLSB ≈ 0.0001 → 2560.
+        Wire.beginTransmission(INA_ADDR);
+        Wire.write(0x05);
+        Wire.write(0x0A);
+        Wire.write(0x00);
         Wire.endTransmission();
     }
     stopMotors();
 
     BP32.setup(&onConnectedController, &onDisconnectedController);
 
-    WiFi.mode(WIFI_AP_STA);
-    // Ten rdzeń wywala się, gdy modem Wi-Fi nie śpi, a Bluetooth jest włączony.
+    // Domowe Wi-Fi bez SoftAP (AP+STA+BT = wolniejsze raporty gałki).
+    // Bez zapisanych sieci: tylko AP Atom-Studio.
+    // Na tym IDF sleep MUSI być true przy WiFi+BT — inaczej abort() i boot-loop.
+    // MIN_MODEM = lżejszy sleep niż domyślny MAX (mniej falującego lagu BT).
     WiFi.setSleep(true);
-    // Radio zostaje przy padzie także po połączeniu. Edytor i tak odpytuje rzadko.
+    esp_wifi_set_ps(WIFI_PS_MIN_MODEM);
     esp_coex_preference_set(ESP_COEX_PREFER_BT);
-    WiFi.setAutoReconnect(true);
+    WiFi.setAutoReconnect(false);
     WiFi.setHostname("atom");
-    WiFi.softAP(AP_SSID);
-    Serial.printf("Wi-Fi %s  http://%s\n", AP_SSID, WiFi.softAPIP().toString().c_str());
-    if (WIFI_SSID[0]) {
-        WiFi.begin(WIFI_SSID, WIFI_PASS);
-        Serial.printf("Lacze z %s...\n", WIFI_SSID);
+    if (WIFI_NETWORK_COUNT) {
+        WiFi.mode(WIFI_STA);
+        WiFi.begin(WIFI_NETWORKS[0].ssid, WIFI_NETWORKS[0].pass);
+        Serial.printf("Lacze z %s...\n", WIFI_NETWORKS[0].ssid);
+    } else {
+        WiFi.mode(WIFI_AP);
+        WiFi.softAP(AP_SSID);
+        Serial.printf("Wi-Fi %s  http://%s\n", AP_SSID, WiFi.softAPIP().toString().c_str());
     }
-    if (MDNS.begin("atom")) Serial.println("mDNS: http://atom.local");
+    if (MDNS.begin("atom")) {
+        MDNS.addService("http", "tcp", 80);
+        Serial.println("mDNS: http://atom.local");
+    }
     BP32.enableNewBluetoothConnections(true);
 
     editorOk = LittleFS.begin(false);
@@ -827,18 +1111,21 @@ void setup() {
     server.on("/api/program", HTTP_OPTIONS, handleOptions);
     server.on("/api/log", HTTP_GET, handleLog);
     server.on("/api/log", HTTP_OPTIONS, handleOptions);
+    server.on("/api/btforget", HTTP_POST, handleBtForget);
+    server.on("/api/btforget", HTTP_GET, handleBtForget);
+    server.on("/api/btforget", HTTP_OPTIONS, handleOptions);
     server.on("/", HTTP_GET, handleEditorRoot);
     if (editorOk) server.serveStatic("/", LittleFS, "/");
     server.begin();
 
     loadStoredOrDemo();
     padLock = xSemaphoreCreateMutex();
-    xTaskCreatePinnedToCore(btTask, "bt", 8192, nullptr, 3, nullptr, 1);
+    xTaskCreatePinnedToCore(btTask, "bt", 8192, nullptr, 5, nullptr, 1);
     Serial.println("Szukam pada 8BitDo (tryb S lub D, przycisk parowania 3 s)");
 }
 
 void serviceHomeWifi() {
-    if (!WIFI_SSID[0]) return;
+    if (!WIFI_NETWORK_COUNT) return;
     static bool announced = false;
     static unsigned long lastTry = 0;
     if (WiFi.status() == WL_CONNECTED) {
@@ -847,9 +1134,14 @@ void serviceHomeWifi() {
             char line[48];
             snprintf(line, sizeof(line), "WIFI on %s", WiFi.localIP().toString().c_str());
             note(line);
-            Serial.printf("Domowe Wi-Fi: http://%s/\n", WiFi.localIP().toString().c_str());
+            Serial.printf("Domowe Wi-Fi (%s): http://%s/\n",
+                          WIFI_NETWORKS[homeNetIndex].ssid, WiFi.localIP().toString().c_str());
+            esp_wifi_set_ps(WIFI_PS_MIN_MODEM);
             MDNS.end();
-            if (MDNS.begin("atom")) Serial.println("mDNS: http://atom.local");
+            if (MDNS.begin("atom")) {
+                MDNS.addService("http", "tcp", 80);
+                Serial.println("mDNS: http://atom.local");
+            }
         }
         return;
     }
@@ -859,39 +1151,85 @@ void serviceHomeWifi() {
         Serial.println("Domowe Wi-Fi zerwane");
     }
     unsigned long now = millis();
-    if (now - lastTry < 8000) return;
+    if (now - lastTry < 15000) return;
     lastTry = now;
-    WiFi.begin(WIFI_SSID, WIFI_PASS);
+    Serial.printf("WiFi status=%d, nastepna siec...\n", (int)WiFi.status());
+    homeNetIndex = (homeNetIndex + 1) % WIFI_NETWORK_COUNT;
+    // Bez delay() — blokowałby serwo/BT na czas reconnectu.
+    WiFi.disconnect(false);
+    WiFi.begin(WIFI_NETWORKS[homeNetIndex].ssid, WIFI_NETWORKS[homeNetIndex].pass);
+    Serial.printf("Lacze z %s...\n", WIFI_NETWORKS[homeNetIndex].ssid);
 }
 
 void loop() {
-    server.handleClient();
+    unsigned long now = millis();
+    // HTTP zawsze — Wi-Fi nie jest odcinane przy padzie (co najwyżej rzadziej).
+    static unsigned long lastHttp = 0;
+    unsigned long httpEvery = padSnap.connected ? 50 : 20;
+    if (now - lastHttp >= httpEvery) {
+        lastHttp = now;
+        server.handleClient();
+    }
     if (stopMotorsRequested) {
         stopMotorsRequested = false;
         stopMotors();
     }
-    capturePad();
+    drainBtNotes();
     pollPadButtons();
     pollButton();
     serviceHomeWifi();
 
     static unsigned long lastTick = 0;
+    static unsigned long lastProgramUs = 0;
     static unsigned long lastVolt = 0;
     static unsigned long lastLog = 0;
-    unsigned long now = millis();
+    static bool showingUsbOffX = false;
 
-    if (now - lastTick >= 10) {
+    // Z padem: pętla programu co 5 ms, bez pada: 10 ms.
+    unsigned long frameMs = padSnap.connected ? 5 : 10;
+    if (now - lastTick >= frameMs) {
         lastTick = now;
-        // Długie wciśnięcie trzyma fioletowy błysk. Inaczej pętle chodzą także bez pada.
-        if (now >= matrixHoldUntil) runProgram();
+        if (programUsesImu) pollImu();
+        // Hint USB+OFF tylko bez pada (matrix.show psuje BT).
+        if (now >= matrixHoldUntil) {
+            bool hint = !padSnap.connected && powerHintUsbSwitchOff();
+            if (hint) {
+                if (!showingUsbOffX) {
+                    drawUsbSwitchOffHint();
+                    showingUsbOffX = true;
+                }
+            } else {
+                if (showingUsbOffX) {
+                    // Zejście z OFF→ON: zgaś X i od razu normalny program.
+                    showingUsbOffX = false;
+                    matrix.clear();
+                    matrix.show();
+                    matrixDirty = true;
+                }
+                unsigned long us = micros();
+                if (lastProgramUs) {
+                    float dt = (us - lastProgramUs) * 1e-6f;
+                    loopTickSec = (dt > 0.0f && dt < 1.0f) ? dt : 0.01f;
+                } else {
+                    loopTickSec = 0.01f;
+                }
+                lastProgramUs = us;
+                runProgram();
+            }
+        }
     }
-    if (now - lastVolt >= 1000) {
+    // Przy X (podejrzenie OFF) mierz częściej — po ON szybko zejdzie z hintu.
+    unsigned long voltEvery = padSnap.connected ? 5000 : (showingUsbOffX ? 200 : 1000);
+    if (now - lastVolt >= voltEvery) {
         lastVolt = now;
         readBattery();
     }
     if (now - lastLog >= 3000) {
         lastLog = now;
-        saveLog();
+        // Przy padzie nie zapisuj LittleFS — ring w RAM wystarczy do /api/log.
+        if (!padSnap.connected) saveLog();
+        // Serial przy padzie też pomijamy — UART potrafi przyciąć pętlę.
+        if (padSnap.connected) return;
         bool saw = false;
         if (padLock && xSemaphoreTake(padLock, pdMS_TO_TICKS(8)) == pdTRUE) {
             saw = padSawData;
@@ -900,7 +1238,8 @@ void loop() {
         }
         int glitches = 0;
         for (int i = 0; i < BTN_COUNT; i++) glitches += btnGlitchN[i];
-        Serial.printf("pad=%d model=%s data=%d lx=%d ly=%d A=%d bat=%d M1=%d sv=%d glitch=%d wifi=%s\n",
+        Serial.printf("pad=%d model=%s data=%d lx=%d ly=%d A=%d bat=%d M1=%d sv=%d glitch=%d "
+                      "tilt=%.1f,%.1f gyroY=%.1f wifi=%s\n",
                       padSnap.connected ? 1 : 0,
                       padSnap.model[0] ? padSnap.model : "-",
                       saw ? 1 : 0,
@@ -911,6 +1250,7 @@ void loop() {
                       lastMotorLog[0],
                       sentServo[0] < 0 ? -1 : sentServo[0],
                       glitches,
+                      tiltDeg[0], tiltDeg[1], gyroDps[1],
                       WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString().c_str() : "szukam");
     }
 }

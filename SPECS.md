@@ -22,8 +22,10 @@ Reszta po polsku: przycisk, gałka, serwo, silnik, matryca.
   - R ↕ prawa, góra–dół
 - Matryca LED 5×5.
 - Przycisk pod matrycą.
+- Żyroskop i akcelerometr (BMI270 albo MPU6886 w Atomie): przechylenie (stopnie) i obrót (°/s) na osiach X Y Z.
 
 Wartości gałek z pada to zakres około -512…511. Dziecko przelicza je klockiem MAPUJ.
+Przechylenie to około −90…90°. Obrót to prędkość w °/s (stojący ≈ 0).
 
 ## Szuflady
 
@@ -50,6 +52,9 @@ Pad i przycisk Atoma w jednej szufladzie.
 - **gałka** — L ↔, L ↕, R ↔, R ↕
 - **przycisk Atoma wciśnięty?** — przycisk pod matrycą
 - **pad podłączony** — TRUE, gdy pad jest połączony. WHILE z tym klockiem chodzi tylko wtedy. Inne pętle chodzą także bez pada.
+- **przechylenie** — X Y Z, kąt w stopniach (do balansu: MAP na moc silnika)
+- **obrót** — X Y Z, prędkość obrotu w °/s (hamowanie bujania)
+- **tick** — sekundy od poprzedniego przebiegu pętli (ok. 0,01…0,02). Do `prędkość += a × tick`.
 
 ### Wyjścia
 
@@ -118,7 +123,6 @@ Gałka w MAPUJ zapisuje się jako oś `L↔`, `L↕`, `R↔` albo `R↕`. Kszta�
 
 ### Sprzęt, który już jest, a edytor go nie używa
 
-- **Żyroskop i akcelerometr** (MPU6886 w Atomie, po 3 osie). Klocek w rodzaju „przechylenie” albo „obrót” na oś X Y Z. Ma sens, gdy robot ma reagować na potrząśnięcie albo na to, w którą stronę jest przechylony.
 - **Podczerwień.** Dioda w Atomie nadaje. Da się nią mówić protokołem LEGO Power Functions (stare odbiorniki IR, kanały 1–4, moc silnika). To nie jest Powered Up — ten idzie po Bluetooth. Dioda jest mała, zasięg będzie krótki. Klocek: kanał, port, moc.
 - **Prąd baterii.** Napięcie jest w pasku. INA226 mierzy też prąd i moc; można je dodać do paska, nie jako klocek.
 - **Porty Grove na bazie** (dwa gniazda HY2.0). Dodatkowe czujniki, na przykład odległość. Najpierw musiałby powstać konkretny czujnik w zestawie.
