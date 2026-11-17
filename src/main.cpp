@@ -13,6 +13,8 @@
 #include "esp_coexist.h"
 #include "esp_wifi.h"
 #include <freertos/semphr.h>
+#include "demo_program.h"
+#include "runtime.h"
 
 #if __has_include("wifi_secrets.h")
 #include "wifi_secrets.h"
@@ -40,28 +42,11 @@ static const uint8_t IMU_ADDR = 0x68;
 
 static const char *AP_SSID = "Atom-Studio";
 
-// Ten sam program, co startowy w edytorze: zielona kropka, przycisk Atoma zamienia ją w czerwone serce.
-static const char DEMO_JSON[] = R"json({
-  "loops": [
-    {
-      "while": {"type": "bool", "value": true},
-      "actions": [
-        {
-          "type": "if_else",
-          "condition": {"type": "atom_pressed"},
-          "then": [{"type": "matrix", "icon": "HEART", "color": "RED"}],
-          "else": [{"type": "matrix", "icon": "DOT", "color": "GREEN"}]
-        }
-      ]
-    }
-  ]
-})json";
-
 Adafruit_NeoPixel matrix(NUM_LEDS, MATRIX_PIN, NEO_GRB + NEO_KHZ800);
 ControllerPtr myController = nullptr;
 WebServer server(80);
 Preferences prefs;
-JsonDocument program;
+ProgramRuntime robot;
 
 static const char *PROGRAM_PATH = "/program.json";
 static const char *PROGRAM_TMP_PATH = "/program.tmp";
@@ -90,52 +75,10 @@ unsigned long imuLastUs = 0;
 BMI270 bmi270;
 // Czas od poprzedniego przebiegu programu (s). Do prędkość += a * tick.
 float loopTickSec = 0.01f;
-bool programUsesImu = false;
-bool matrixDirty = true;
 size_t homeNetIndex = 0;
 float batteryVolts = -1;
 float batteryAmps = 0;  // INA226: po korekcie znaku + = ładowanie (Rshunt 0.02 Ω)
 unsigned long matrixHoldUntil = 0;
-
-struct VarSlot {
-    char name[24];
-    float value;
-    bool used;
-};
-VarSlot vars[24];
-
-struct IconDef {
-    const char *name;
-    uint8_t pixels[25];
-};
-
-static const IconDef ICONS[] = {
-    {"EMPTY", {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}},
-    {"DOT", {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}},
-    {"HEART", {0, 1, 0, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 0, 0, 0, 1, 0, 0}},
-    {"CIRCLE", {0, 1, 1, 1, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 1, 1, 0, 0, 0, 1, 0, 1, 1, 1, 0}},
-    {"SQUARE", {1, 1, 1, 1, 1, 1, 0, 0, 0, 1, 1, 0, 0, 0, 1, 1, 0, 0, 0, 1, 1, 1, 1, 1, 1}},
-    {"TRIANGLE", {0, 0, 1, 0, 0, 0, 1, 1, 1, 0, 0, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1}},
-    {"SMILE", {0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 1, 0}},
-    {"ROBOT_EYES", {0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0}},
-    {"SAD", {0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 0, 1, 0, 0, 0, 1}},
-    {"ANGRY", {1, 0, 0, 0, 1, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0}},
-    {"ARROW_UP", {0, 0, 1, 0, 0, 0, 1, 1, 1, 0, 1, 0, 1, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0}},
-    {"ARROW_DOWN", {0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0, 1, 1, 1, 0, 0, 0, 1, 0, 0}},
-    {"ARROW_LEFT", {0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 1, 1, 1, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0}},
-    {"ARROW_RIGHT", {0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 1, 1, 1, 1, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0}},
-    {"BOLT", {0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 1, 1, 0, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0}},
-    {"BATTERY", {0, 1, 1, 1, 0, 1, 0, 0, 0, 1, 1, 0, 1, 0, 1, 1, 0, 1, 0, 1, 1, 1, 1, 1, 1}},
-    {"CHECK", {0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0}},
-    {"CROSS", {1, 0, 0, 0, 1, 0, 1, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0, 1, 0, 0, 0, 1}},
-};
-
-int frameMotor[2];
-bool frameMotorSet[2];
-int lastMotorLog[2] = {0, 0};
-int sentServo[4] = {-999, -999, -999, -999};
-int loggedServo[4] = {-999, -999, -999, -999};
-int sentMotor[2] = {-999, -999};
 
 // Ostatnie zdarzenia sesji. Po resecie (wtyczka USB) lecą na Serial,
 // a na żywo są pod http://atom.local/api/log
@@ -146,10 +89,7 @@ static int logNext = 0;
 static int logFilled = 0;
 static bool logDirty = false;
 
-static const char *BTN_NAMES[] = {
-    "A", "B", "X", "Y", "L1", "R1", "L2", "R2", "UP", "DOWN", "LEFT", "RIGHT"
-};
-static const int BTN_COUNT = 12;
+static const int BTN_COUNT = RUNTIME_BUTTONS;
 // Krótsze niż tyle milisekund ląduje w logu jako glitch. Stanu przycisku to nie wstrzymuje.
 static const unsigned long BTN_DEBOUNCE_MS = 30;
 
@@ -397,22 +337,6 @@ void pollImu() {
     updateTiltFromAccelGyro(fax, fay, faz);
 }
 
-float tiltOf(const char *axis) {
-    if (!imuOk) return 0;
-    if (!strcmp(axis, "X")) return tiltDeg[0];
-    if (!strcmp(axis, "Y")) return tiltDeg[1];
-    if (!strcmp(axis, "Z")) return tiltDeg[2];
-    return 0;
-}
-
-float gyroOf(const char *axis) {
-    if (!imuOk) return 0;
-    if (!strcmp(axis, "X")) return gyroDps[0];
-    if (!strcmp(axis, "Y")) return gyroDps[1];
-    if (!strcmp(axis, "Z")) return gyroDps[2];
-    return 0;
-}
-
 void writeMotion(uint8_t reg, uint8_t value) {
     if (!motionOk) return;
     Wire.beginTransmission(MOTION_ADDR);
@@ -421,183 +345,80 @@ void writeMotion(uint8_t reg, uint8_t value) {
     Wire.endTransmission();
 }
 
-void applyMotor(int channel, int speed) {
-    if (channel < 1) channel = 1;
-    if (channel > 2) channel = 2;
-    if (speed > 127) speed = 127;
-    if (speed < -127) speed = -127;
-    int idx = channel - 1;
-    if (sentMotor[idx] == speed) return;
-    sentMotor[idx] = speed;
-    writeMotion(0x20 + idx, (uint8_t)(int8_t)speed);
+void hwWriteMotion(void *, uint8_t reg, uint8_t value) {
+    writeMotion(reg, value);
+    if (reg > 3) return;
+    char line[32];
+    snprintf(line, sizeof(line), "SERVO %d %d", reg + 1, value);
+    // Do ringa (/api/log) każda zmiana; Serial pomijamy — przy gałce 200 Hz
+    // println blokowałby pętlę i dawał „czasem lag”.
+    noteToRing(line, false);
+}
+
+void hwClearMatrix(void *) {
+    matrix.clear();
+}
+
+void hwSetPixel(void *, int index, uint8_t r, uint8_t g, uint8_t b) {
+    matrix.setPixelColor(index, matrix.Color(r, g, b));
+}
+
+RuntimeHooks motionHooks() {
+    RuntimeHooks hooks;
+    hooks.writeMotion = hwWriteMotion;
+    hooks.clearMatrix = hwClearMatrix;
+    hooks.setPixel = hwSetPixel;
+    hooks.ctx = nullptr;
+    return hooks;
 }
 
 void stopMotors() {
-    applyMotor(1, 0);
-    applyMotor(2, 0);
-}
-
-void resetServoCache() {
-    for (int i = 0; i < 4; i++) {
-        sentServo[i] = -999;
-        loggedServo[i] = -999;
-    }
-    sentMotor[0] = sentMotor[1] = -999;
-}
-
-void applyServo(int channel, int angle) {
-    if (channel < 1) channel = 1;
-    if (channel > 4) channel = 4;
-    if (angle < 0) angle = 0;
-    if (angle > 180) angle = 180;
-    int idx = channel - 1;
-    if (sentServo[idx] == angle) return;
-    // I2C od razu przy każdej zmianie kąta — bez żadnego throttle.
-    sentServo[idx] = angle;
-    writeMotion((uint8_t)idx, (uint8_t)angle);
-    if (loggedServo[idx] != angle) {
-        loggedServo[idx] = angle;
-        char line[32];
-        snprintf(line, sizeof(line), "SERVO %d %d", channel, angle);
-        // Do ringa (/api/log) każda zmiana; Serial pomijamy — przy gałce 200 Hz
-        // println blokowałby pętlę i dawał „czasem lag”.
-        noteToRing(line, false);
-    }
-}
-
-void beginFrame() {
-    frameMotorSet[0] = false;
-    frameMotorSet[1] = false;
-}
-
-void endFrame() {
-    for (int i = 0; i < 2; i++) {
-        int speed = frameMotorSet[i] ? frameMotor[i] : 0;
-        applyMotor(i + 1, speed);
-        lastMotorLog[i] = speed;
-    }
-    // NeoPixel show() blokuje przerwania — bez pada od razu; z padem max co ~80 ms,
-    // żeby przycisk pada nadal zmieniał matrycę, a BT nie dostawał show co 5 ms.
-    if (!matrixDirty) return;
-    static unsigned long lastMatrixShow = 0;
-    unsigned long t = millis();
-    if (padSnap.connected && t - lastMatrixShow < 80) return;
-    matrix.show();
-    matrixDirty = false;
-    lastMatrixShow = t;
-}
-
-void queueMotor(int channel, int speed) {
-    if (channel < 1 || channel > 2) return;
-    if (speed > 127) speed = 127;
-    if (speed < -127) speed = -127;
-    frameMotor[channel - 1] = speed;
-    frameMotorSet[channel - 1] = true;
-}
-
-uint32_t colorOf(const char *name) {
-    if (!strcmp(name, "RED")) return matrix.Color(255, 0, 0);
-    if (!strcmp(name, "BLUE")) return matrix.Color(0, 90, 255);
-    if (!strcmp(name, "YELLOW")) return matrix.Color(255, 190, 0);
-    if (!strcmp(name, "PURPLE")) return matrix.Color(170, 0, 255);
-    if (!strcmp(name, "ORANGE")) return matrix.Color(255, 90, 0);
-    if (!strcmp(name, "WHITE")) return matrix.Color(255, 255, 255);
-    return matrix.Color(0, 220, 40);
-}
-
-// Kurczak ma własne kolory i ignoruje pole color.
-// 1 = żółty, 2 = pomarańcz (dziób w kolumnie 5 wierszu 3 i łapki), 0 = zgaszone.
-static const uint8_t CHICKEN_PX[25] = {
-    0, 1, 1, 0, 0,
-    1, 1, 0, 1, 0,
-    1, 1, 1, 1, 2,
-    1, 1, 1, 1, 0,
-    2, 0, 0, 2, 0
-};
-
-void drawIcon(const char *name, const char *colorName) {
-    static char lastName[24] = "";
-    static char lastColor[16] = "";
-    const char *n = name ? name : "";
-    const char *c = colorName ? colorName : "GREEN";
-    if (!strcmp(lastName, n) && !strcmp(lastColor, c) && !matrixDirty) return;
-    strncpy(lastName, n, sizeof(lastName) - 1);
-    lastName[sizeof(lastName) - 1] = '\0';
-    strncpy(lastColor, c, sizeof(lastColor) - 1);
-    lastColor[sizeof(lastColor) - 1] = '\0';
-
-    matrix.clear();
-    if (n[0] && !strcmp(n, "CHICKEN")) {
-        for (int i = 0; i < NUM_LEDS; i++) {
-            if (CHICKEN_PX[i] == 1) matrix.setPixelColor(i, matrix.Color(255, 190, 0));
-            else if (CHICKEN_PX[i] == 2) matrix.setPixelColor(i, matrix.Color(255, 90, 0));
-        }
-        matrixDirty = true;
-        return;
-    }
-    const uint8_t *pixels = nullptr;
-    for (size_t i = 0; i < sizeof(ICONS) / sizeof(ICONS[0]); i++) {
-        if (!strcmp(ICONS[i].name, n)) {
-            pixels = ICONS[i].pixels;
-            break;
-        }
-    }
-    uint32_t color = colorOf(c);
-    if (!pixels) {
-        matrixDirty = true;
-        return;
-    }
-    for (int i = 0; i < NUM_LEDS; i++) {
-        if (pixels[i]) matrix.setPixelColor(i, color);
-    }
-    matrixDirty = true;
-}
-
-float getVar(const char *name) {
-    if (!name || !name[0]) return 0;
-    for (auto &slot : vars) {
-        if (slot.used && !strcmp(slot.name, name)) return slot.value;
-    }
-    return 0;
-}
-
-void setVar(const char *name, float value) {
-    if (!name || !name[0]) return;
-    VarSlot *freeSlot = nullptr;
-    for (auto &slot : vars) {
-        if (slot.used && !strcmp(slot.name, name)) {
-            slot.value = value;
-            return;
-        }
-        if (!slot.used && !freeSlot) freeSlot = &slot;
-    }
-    if (!freeSlot) return;
-    strncpy(freeSlot->name, name, sizeof(freeSlot->name) - 1);
-    freeSlot->name[sizeof(freeSlot->name) - 1] = '\0';
-    freeSlot->value = value;
-    freeSlot->used = true;
+    runtimeStopMotors(robot, motionHooks());
 }
 
 bool padConnected() {
     return padSnap.connected;
 }
 
-int axisOf(const char *name) {
-    if (!padSnap.connected || !name) return 0;
-    if (!strcmp(name, "L↔") || !strcmp(name, "LX")) return padSnap.axis[0];
-    if (!strcmp(name, "L↕") || !strcmp(name, "LY")) return padSnap.axis[1];
-    if (!strcmp(name, "R↔") || !strcmp(name, "RX")) return padSnap.axis[2];
-    if (!strcmp(name, "R↕") || !strcmp(name, "RY")) return padSnap.axis[3];
-    return 0;
+void flushMatrixShow() {
+    // NeoPixel show() blokuje przerwania — bez pada od razu; z padem max co ~80 ms,
+    // żeby przycisk pada nadal zmieniał matrycę, a BT nie dostawał show co 5 ms.
+    if (!robot.matrixDirty) return;
+    static unsigned long lastMatrixShow = 0;
+    unsigned long t = millis();
+    if (padSnap.connected && t - lastMatrixShow < 80) return;
+    matrix.show();
+    robot.matrixDirty = false;
+    lastMatrixShow = t;
 }
 
-bool buttonOf(const char *name) {
-    if (!name) return false;
-    for (int i = 0; i < BTN_COUNT; i++) {
-        if (!strcmp(BTN_NAMES[i], name)) return btnStable[i];
+void runProgram() {
+    RobotInput in{};
+    in.padConnected = padSnap.connected;
+    for (int i = 0; i < 4; i++) in.axis[i] = padSnap.axis[i];
+    for (int i = 0; i < BTN_COUNT; i++) in.button[i] = btnStable[i];
+    in.atomPressed = atomPressed;
+    in.imuOk = imuOk;
+    for (int i = 0; i < 3; i++) {
+        in.tilt[i] = tiltDeg[i];
+        in.gyro[i] = gyroDps[i];
     }
-    return false;
+    in.tickSec = loopTickSec;
+    runtimeRunFrame(robot, in, motionHooks());
+    flushMatrixShow();
 }
+
+bool loadProgramText(const char *text, bool *outNoMemory = nullptr) {
+    if (outNoMemory) *outNoMemory = false;
+    const char *err = nullptr;
+    if (!runtimeLoad(robot, text, motionHooks(), &err)) {
+        if (outNoMemory && err && !strcmp(err, "NoMemory")) *outNoMemory = true;
+        Serial.printf("JSON odrzucony: %s\n", err ? err : "");
+        return false;
+    }
+    return true;
+}
+
 
 // Snapshot pada — wołane z btTask zaraz po BP32.update(), pod padLock.
 void snapshotPadFromController() {
@@ -620,18 +441,20 @@ void snapshotPadFromController() {
     // Tryb S zgłasza układ Nintendo (A po prawej). Na obudowie Lite 2 litery są jak w Xboxie.
     bool nintendo = myController->getModel() == Controller::CONTROLLER_TYPE_SwitchProController;
     uint8_t dpad = myController->dpad();
-    padSnap.rawBtn[0] = nintendo ? myController->b() : myController->a();
-    padSnap.rawBtn[1] = nintendo ? myController->a() : myController->b();
-    padSnap.rawBtn[2] = nintendo ? myController->y() : myController->x();
-    padSnap.rawBtn[3] = nintendo ? myController->x() : myController->y();
-    padSnap.rawBtn[4] = myController->l1();
-    padSnap.rawBtn[5] = myController->r1();
-    padSnap.rawBtn[6] = myController->l2();
-    padSnap.rawBtn[7] = myController->r2();
-    padSnap.rawBtn[8] = dpad & DPAD_UP;
-    padSnap.rawBtn[9] = dpad & DPAD_DOWN;
-    padSnap.rawBtn[10] = dpad & DPAD_LEFT;
-    padSnap.rawBtn[11] = dpad & DPAD_RIGHT;
+    PadRaw raw{};
+    raw.a = myController->a();
+    raw.b = myController->b();
+    raw.x = myController->x();
+    raw.y = myController->y();
+    raw.l1 = myController->l1();
+    raw.r1 = myController->r1();
+    raw.l2 = myController->l2();
+    raw.r2 = myController->r2();
+    raw.up = dpad & DPAD_UP;
+    raw.down = dpad & DPAD_DOWN;
+    raw.left = dpad & DPAD_LEFT;
+    raw.right = dpad & DPAD_RIGHT;
+    runtimeShellButtons(nintendo, raw, padSnap.rawBtn);
 }
 
 void drainBtNotes() {
@@ -655,7 +478,7 @@ void pollPadButtons() {
             if (!btnStable[i] && !btnLastRaw[i]) continue;
             if (btnStable[i]) {
                 char line[40];
-                snprintf(line, sizeof(line), "BTN %s up", BTN_NAMES[i]);
+                snprintf(line, sizeof(line), "BTN %s up", runtimeButtonName(i));
                 note(line);
             }
             btnStable[i] = false;
@@ -673,7 +496,7 @@ void pollPadButtons() {
             if (now - btnGlitchLogAt[i] > 400) {
                 char line[56];
                 snprintf(line, sizeof(line), "BTN %s glitch x%u %lums",
-                         BTN_NAMES[i], (unsigned)btnGlitchN[i], held);
+                         runtimeButtonName(i), (unsigned)btnGlitchN[i], held);
                 note(line);
                 btnGlitchN[i] = 0;
                 btnGlitchLogAt[i] = now;
@@ -683,139 +506,19 @@ void pollPadButtons() {
         btnChangeAt[i] = now;
         btnStable[i] = raw;
         char line[40];
-        snprintf(line, sizeof(line), "BTN %s %s", BTN_NAMES[i], raw ? "down" : "up");
+        snprintf(line, sizeof(line), "BTN %s %s", runtimeButtonName(i), raw ? "down" : "up");
         note(line);
     }
-}
-
-float numOf(JsonVariant v);
-bool truthOf(JsonVariant v);
-
-float numOf(JsonVariant v) {
-    if (v.isNull()) return 0;
-    if (v.is<bool>()) return v.as<bool>() ? 1.0f : 0.0f;
-    if (v.is<float>() || v.is<int>() || v.is<double>()) return v.as<float>();
-    if (!v.is<JsonObject>()) return 0;
-    JsonObject o = v.as<JsonObject>();
-    const char *type = o["type"] | "";
-    if (!strcmp(type, "number")) return o["value"] | 0.0f;
-    if (!strcmp(type, "bool")) return (o["value"] | false) ? 1.0f : 0.0f;
-    if (!strcmp(type, "axis")) return (float)axisOf(o["axis"] | "");
-    if (!strcmp(type, "tilt")) return tiltOf(o["axis"] | "Y");
-    if (!strcmp(type, "gyro")) return gyroOf(o["axis"] | "Y");
-    if (!strcmp(type, "tick")) return loopTickSec;
-    if (!strcmp(type, "var")) return getVar(o["name"] | "");
-    if (!strcmp(type, "map")) {
-        float x = numOf(o["value"]);
-        float in0 = numOf(o["in"][0]);
-        float in1 = numOf(o["in"][1]);
-        float out0 = numOf(o["out"][0]);
-        float out1 = numOf(o["out"][1]);
-        if (fabsf(in1 - in0) < 0.0001f) return out0;
-        return out0 + ((x - in0) / (in1 - in0)) * (out1 - out0);
-    }
-    if (!strcmp(type, "arith")) {
-        float a = numOf(o["a"]);
-        float b = numOf(o["b"]);
-        const char *op = o["op"] | "+";
-        if (!strcmp(op, "-")) return a - b;
-        if (!strcmp(op, "*")) return a * b;
-        if (!strcmp(op, "/")) return fabsf(b) < 0.0001f ? 0 : a / b;
-        return a + b;
-    }
-    return truthOf(v) ? 1.0f : 0.0f;
-}
-
-bool truthOf(JsonVariant v) {
-    if (v.isNull()) return false;
-    if (v.is<bool>()) return v.as<bool>();
-    if (v.is<float>() || v.is<int>() || v.is<double>()) return fabsf(v.as<float>()) > 0.0001f;
-    if (!v.is<JsonObject>()) return false;
-    JsonObject o = v.as<JsonObject>();
-    const char *type = o["type"] | "";
-    if (!strcmp(type, "bool")) return o["value"] | false;
-    if (!strcmp(type, "btn_pressed")) return buttonOf(o["btn"] | "");
-    if (!strcmp(type, "atom_pressed")) return atomPressed;
-    if (!strcmp(type, "pad_connected")) return padConnected();
-    if (!strcmp(type, "not")) return !truthOf(o["value"]);
-    if (!strcmp(type, "logic")) {
-        bool a = truthOf(o["a"]);
-        bool b = truthOf(o["b"]);
-        return !strcmp(o["op"] | "and", "or") ? (a || b) : (a && b);
-    }
-    if (!strcmp(type, "compare")) {
-        float a = numOf(o["a"]);
-        float b = numOf(o["b"]);
-        const char *op = o["op"] | "=";
-        if (!strcmp(op, "<")) return a < b;
-        if (!strcmp(op, ">")) return a > b;
-        return fabsf(a - b) < 0.5f;
-    }
-    return fabsf(numOf(v)) > 0.0001f;
-}
-
-void runActions(JsonArray actions);
-
-void runActions(JsonArray actions) {
-    if (actions.isNull()) return;
-    for (JsonObject action : actions) {
-        const char *type = action["type"] | "";
-        if (!strcmp(type, "motor")) {
-            queueMotor(action["channel"] | 1, (int)lroundf(numOf(action["speed"])));
-        } else if (!strcmp(type, "servo")) {
-            applyServo(action["channel"] | 1, (int)lroundf(numOf(action["angle"])));
-        } else if (!strcmp(type, "matrix")) {
-            drawIcon(action["icon"] | "SMILE", action["color"] | "GREEN");
-        } else if (!strcmp(type, "if")) {
-            if (truthOf(action["condition"])) runActions(action["then"].as<JsonArray>());
-        } else if (!strcmp(type, "if_else")) {
-            if (truthOf(action["condition"])) runActions(action["then"].as<JsonArray>());
-            else runActions(action["else"].as<JsonArray>());
-        } else if (!strcmp(type, "var_set")) {
-            setVar(action["name"] | "", numOf(action["value"]));
-        } else if (!strcmp(type, "var_change")) {
-            const char *name = action["name"] | "";
-            setVar(name, getVar(name) + numOf(action["delta"]));
-        }
-    }
-}
-
-void runProgram() {
-    beginFrame();
-    JsonArray loops = program["loops"].as<JsonArray>();
-    for (JsonObject loop : loops) {
-        JsonVariant cond = loop["while"];
-        if (cond.isNull() || truthOf(cond)) runActions(loop["actions"].as<JsonArray>());
-    }
-    endFrame();
-}
-
-bool loadProgramText(const char *text, bool *outNoMemory = nullptr) {
-    if (outNoMemory) *outNoMemory = false;
-    JsonDocument next;
-    DeserializationError err = deserializeJson(next, text);
-    if (err || !next["loops"].is<JsonArray>()) {
-        if (outNoMemory && err == DeserializationError::NoMemory) *outNoMemory = true;
-        Serial.printf("JSON odrzucony: %s\n", err.c_str());
-        return false;
-    }
-    program = std::move(next);
-    memset(vars, 0, sizeof(vars));
-    resetServoCache();
-    stopMotors();
-    // Szybki skan JSON — bez IMU I2C nie bije po radiu BT.
-    programUsesImu = text && (strstr(text, "\"tilt\"") || strstr(text, "\"gyro\""));
-    return true;
 }
 
 void restorePreviousProgram() {
     if (editorOk && LittleFS.exists(PROGRAM_PATH)) {
         File oldFile = LittleFS.open(PROGRAM_PATH, "r");
         if (oldFile) {
-            program.clear();
-            DeserializationError err = deserializeJson(program, oldFile);
+            robot.program.clear();
+            DeserializationError err = deserializeJson(robot.program, oldFile);
             oldFile.close();
-            if (!err && program["loops"].is<JsonArray>()) {
+            if (!err && robot.program["loops"].is<JsonArray>()) {
                 return;
             }
         }
@@ -1102,7 +805,7 @@ void loadStoredOrDemo() {
 
     loadProgramText(DEMO_JSON);
     String compact;
-    serializeJson(program, compact);
+    serializeJson(robot.program, compact);
     ramProgBytes = compact.length();
     formatHash32(fnv1a32((const uint8_t *)compact.c_str(), compact.length()), ramProgHash);
     savedProgBytes = 0;
@@ -1357,11 +1060,11 @@ void handleUpload() {
         }
 
         // Krok B: Zwolnij stary AST przed parsowaniem z pliku, z pełnym rollbackiem w razie błędu.
-        program.clear();
+        robot.program.clear();
         File jf = LittleFS.open(PROGRAM_TMP_PATH, "r");
-        DeserializationError err = jf ? deserializeJson(program, jf) : DeserializationError::InvalidInput;
+        DeserializationError err = jf ? deserializeJson(robot.program, jf) : DeserializationError::InvalidInput;
         if (jf) jf.close();
-        if (err || !program["loops"].is<JsonArray>()) {
+        if (err || !robot.program["loops"].is<JsonArray>()) {
             Serial.printf("JSON odrzucony: %s\n", err.c_str());
             LittleFS.remove(PROGRAM_TMP_PATH);
             restorePreviousProgram();
@@ -1378,10 +1081,7 @@ void handleUpload() {
         }
 
         // Krok C: Aktywacja programu w RAM i atomowa podmiana /program.tmp -> /program.json.
-        memset(vars, 0, sizeof(vars));
-        resetServoCache();
-        stopMotors();
-        programUsesImu = nextUsesImu;
+        runtimeActivateLoadedProgram(robot, nextUsesImu, motionHooks());
         ramProgBytes = uploadRawTotal;
         formatHash32(uploadStreamHash, ramProgHash);
 
@@ -1504,7 +1204,7 @@ void handleProgram() {
         sendJson(200, body);
         return;
     }
-    serializeJson(program, body);
+    serializeJson(robot.program, body);
     if (!body.length()) body = "{\"loops\":[]}";
     sendJson(200, body);
 }
@@ -1584,7 +1284,7 @@ void drawUsbSwitchOffHint() {
         if (px[i]) matrix.setPixelColor(i, c);
     }
     matrix.show();
-    matrixDirty = false;
+    robot.matrixDirty = false;
 }
 
 void pollButton() {
@@ -1816,7 +1516,7 @@ void loop() {
     unsigned long frameMs = padSnap.connected ? 5 : 10;
     if (now - lastTick >= frameMs) {
         lastTick = now;
-        if (programUsesImu) pollImu();
+        if (robot.programUsesImu) pollImu();
         // Hint USB+OFF tylko bez pada (matrix.show psuje BT).
         if (now >= matrixHoldUntil) {
             bool hint = !padSnap.connected && powerHintUsbSwitchOff();
@@ -1831,7 +1531,7 @@ void loop() {
                     showingUsbOffX = false;
                     matrix.clear();
                     matrix.show();
-                    matrixDirty = true;
+                    robot.matrixDirty = true;
                 }
                 unsigned long us = micros();
                 if (lastProgramUs) {
@@ -1874,8 +1574,8 @@ void loop() {
                       padSnap.axis[1],
                       btnStable[0] ? 1 : 0,
                       padSnap.battery,
-                      lastMotorLog[0],
-                      sentServo[0] < 0 ? -1 : sentServo[0],
+                      robot.lastMotorLog[0],
+                      robot.sentServo[0] < 0 ? -1 : robot.sentServo[0],
                       glitches,
                       tiltDeg[0], tiltDeg[1], gyroDps[1],
                       WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString().c_str() : "szukam");
