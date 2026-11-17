@@ -401,6 +401,37 @@ void test_matrix_chicken_unknown_and_smile_default() {
     TEST_ASSERT_TRUE(pixel(w.bus, 2, 0, 0, 0));
 }
 
+void test_activate_streamed_program_resets_vars_and_cache() {
+    const char* initial =
+        "{\"loops\":[{\"while\":{\"type\":\"bool\",\"value\":true},\"actions\":["
+        "{\"type\":\"var_set\",\"name\":\"x\",\"value\":42},"
+        "{\"type\":\"servo\",\"channel\":1,\"angle\":90},"
+        "{\"type\":\"motor\",\"channel\":1,\"speed\":50}"
+        "]}]}";
+    World w;
+    TEST_ASSERT_TRUE(load(w, initial));
+    frame(w);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 42.0f, runtimeGetVar(w.rt, "x"));
+    TEST_ASSERT_EQUAL_INT(90, w.bus.servo[0]);
+    TEST_ASSERT_EQUAL_INT(1, w.bus.servoWrites[0]);
+    TEST_ASSERT_EQUAL_INT(50, w.bus.motor[0]);
+
+    w.rt.program.clear();
+    DeserializationError err = deserializeJson(
+        w.rt.program,
+        "{\"loops\":[{\"while\":{\"type\":\"bool\",\"value\":true},\"actions\":["
+        "{\"type\":\"servo\",\"channel\":1,\"angle\":90}]}]}");
+    TEST_ASSERT_FALSE(err);
+    runtimeActivateLoadedProgram(w.rt, true, w.hooks);
+
+    TEST_ASSERT_TRUE(w.rt.programUsesImu);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.0f, runtimeGetVar(w.rt, "x"));
+    TEST_ASSERT_EQUAL_INT(0, w.bus.motor[0]);
+
+    frame(w);
+    TEST_ASSERT_EQUAL_INT(2, w.bus.servoWrites[0]);
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_demo_dot_until_atom_button);
@@ -417,5 +448,6 @@ int main() {
     RUN_TEST(test_var_slot_cap_ignores_empty_name);
     RUN_TEST(test_imu_tick_and_program_flag);
     RUN_TEST(test_matrix_chicken_unknown_and_smile_default);
+    RUN_TEST(test_activate_streamed_program_resets_vars_and_cache);
     return UNITY_END();
 }

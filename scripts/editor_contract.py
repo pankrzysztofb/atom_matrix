@@ -1,18 +1,26 @@
 #!/usr/bin/env python3
 """Kontrakt edytora i firmware bez Atoma i bez przeglądarki.
 
-Porównuje bitmapy ikon oraz kolory zapisane w web_editor/index.html
-z tabelami w src/runtime.cpp. data/index.html ma być tą samą stroną.
+Porównuje bitmapy ikon, kolory, typy węzłów JSON AST oraz składnię JS
+zapisane w web_editor/index.html z tabelami i interpreterem w src/runtime.cpp.
+Sprawdza też poprawność DEMO_JSON w include/demo_program.h oraz identyczność data/index.html.
 """
 
+from html.parser import HTMLParser
+import json
+import os
 from pathlib import Path
 import re
+import shutil
+import subprocess
 import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 EDITOR = ROOT / "web_editor" / "index.html"
 DATA = ROOT / "data" / "index.html"
 RUNTIME = ROOT / "src" / "runtime.cpp"
+DEMO = ROOT / "include" / "demo_program.h"
 
 # Podgląd w edytorze i kolor diody. RED i BLUE różnią się świadomie.
 EXPECTED_COLORS = {
@@ -105,6 +113,92 @@ def js_colors(text):
     }
 
 
+def check_ast_types(editor, runtime):
+    gen_start = editor.find("function valueExpr(block)")
+    if gen_start < 0:
+        fail("Nie znaleziono function valueExpr(block) w edytorze")
+    gen_payload = editor.find("function generateRobotPayload()", gen_start)
+    if gen_payload < 0:
+        fail("Nie znaleziono function generateRobotPayload() w edytorze")
+    gen_body = editor[gen_start : gen_payload + 400]
+    editor_types = set(re.findall(r"\btype:\s*'([a-z_]+)'", gen_body))
+    runtime_types = set(re.findall(r'!strcmp\(type,\s*"([a-z_]+)"\)', runtime))
+    expected_editor_types = runtime_types - {"number"}
+    if editor_types != expected_editor_types:
+        only_editor = sorted(editor_types - expected_editor_types)
+        only_runtime = sorted(expected_editor_types - editor_types)
+        fail(
+            "Rozbieżność typów węzłów JSON AST między edytorem a runtime:\n"
+            f"tylko w edytorze: {only_editor}\n"
+            f"tylko w runtime: {only_runtime}"
+        )
+    return len(editor_types)
+
+
+def check_demo_json():
+    demo_src = DEMO.read_text(encoding="utf-8")
+    match = re.search(r'R"json\((.*?)\)json"', demo_src, re.S)
+    if not match:
+        fail("Nie znaleziono DEMO_JSON R\"json(...)json\" w include/demo_program.h")
+    try:
+        parsed = json.loads(match.group(1))
+    except json.JSONDecodeError as exc:
+        fail(f"DEMO_JSON w include/demo_program.h jest niepoprawnym JSON-em: {exc}")
+    if not isinstance(parsed, dict) or not isinstance(parsed.get("loops"), list):
+        fail("DEMO_JSON w include/demo_program.h nie ma tablicy loops")
+
+
+class InlineScriptParser(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.in_script = False
+        self.buf = []
+        self.scripts = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "script" and "src" not in dict(attrs):
+            self.in_script = True
+            self.buf = []
+
+    def handle_endtag(self, tag):
+        if tag == "script" and self.in_script:
+            self.in_script = False
+            self.scripts.append("".join(self.buf))
+
+    def handle_data(self, data):
+        if self.in_script:
+            self.buf.append(data)
+
+
+def check_inline_js(editor):
+    parser = InlineScriptParser()
+    parser.feed(editor)
+    if not parser.scripts:
+        fail("Nie znaleziono żadnego inline <script> w web_editor/index.html")
+    node = shutil.which("node")
+    if not node:
+        return "pominięto (brak node)"
+    for script in parser.scripts:
+        tmp_path = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                "w", suffix=".js", encoding="utf-8", delete=False
+            ) as tmp:
+                tmp.write(script)
+                tmp_path = tmp.name
+            res = subprocess.run(
+                [node, "--check", tmp_path],
+                capture_output=True,
+                text=True,
+            )
+            if res.returncode != 0:
+                fail(f"Błąd składni JS w web_editor/index.html:\n{res.stderr}")
+        finally:
+            if tmp_path and os.path.exists(tmp_path):
+                os.unlink(tmp_path)
+    return f"OK ({len(parser.scripts)} inline <script>)"
+
+
 def main():
     editor = EDITOR.read_text(encoding="utf-8")
     data = DATA.read_text(encoding="utf-8")
@@ -135,15 +229,14 @@ def main():
         if colors_cpp[name] != rgb:
             fail(f"Dioda {name} to {colors_cpp[name]}, a kontrakt trzyma {rgb}")
 
-    for token in ("tilt", "gyro", "tick"):
-        if f"type: '{token}'" not in editor:
-            fail(f"Edytor nie składa już typu {token}")
-        if f'"{token}"' not in runtime:
-            fail(f"Firmware nie czyta już typu {token}")
+    ast_count = check_ast_types(editor, runtime)
+    check_demo_json()
+    js_status = check_inline_js(editor)
 
     print(
         f"Kontrakt OK: {len(icons_js)} ikon edytora, "
-        f"{len(icons_cpp)} bitmap firmware, {len(EXPECTED_COLORS)} kolorów"
+        f"{len(icons_cpp)} bitmap firmware, {len(EXPECTED_COLORS)} kolorów, "
+        f"{ast_count} typów AST, DEMO_JSON OK, JS {js_status}"
     )
 
 

@@ -2532,7 +2532,6 @@
         return dragger;
       }
       const others = marqueeCompanions(draggable);
-      if (!others.length) return dragger;
       const starts = new Map();
       let leaderStart = null;
       return {
@@ -2551,6 +2550,7 @@
         },
         onDrag: function (event, delta) {
           dragger.onDrag(event, delta);
+          if (!others.length) return;
           const scale = draggable.workspace.scale || 1;
           const dx = delta.x / scale;
           const dy = delta.y / scale;
@@ -2563,7 +2563,11 @@
         },
         onDragEnd: function (event, delta) {
           const result = dragger.onDragEnd(event, delta);
-          if (leaderStart) {
+          if (draggable.isDeadOrDying && draggable.isDeadOrDying()) {
+            deleteMarquee();
+            return result;
+          }
+          if (leaderStart && others.length) {
             const now = draggable.getRelativeToSurfaceXY();
             const dx = now.x - leaderStart.x;
             const dy = now.y - leaderStart.y;
@@ -2575,6 +2579,21 @@
             });
           }
           return result;
+        },
+        onDragRevert: function (event) {
+          if (typeof dragger.onDragRevert === 'function') {
+            dragger.onDragRevert(event);
+          }
+          if (draggable.isDeadOrDying && draggable.isDeadOrDying()) {
+            deleteMarquee();
+            return;
+          }
+          others.forEach(function (block) {
+            if (block.isDeadOrDying && block.isDeadOrDying()) return;
+            const origin = starts.get(block);
+            if (!origin) return;
+            block.moveTo(new Blockly.utils.Coordinate(origin.x, origin.y));
+          });
         }
       };
     };

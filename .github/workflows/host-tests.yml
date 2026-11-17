@@ -1,20 +1,49 @@
-name: Host tests
+name: Integration tests
 
 on:
   push:
+    branches:
+      - main
   pull_request:
+    branches:
+      - main
+  workflow_dispatch:
 
 jobs:
   host:
+    name: Runtime & editor contract
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: ${{ runner.os }}-pio-native-${{ hashFiles('platformio.ini') }}
       - name: Install PlatformIO
         run: pip install platformio
       - name: Interpreter on fake pad
         run: pio test -e native
-      - name: Editor and firmware icons
+      - name: Editor, JS syntax, and firmware contract
         run: python3 scripts/editor_contract.py
+
+  firmware:
+    name: ESP32 firmware & LittleFS build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: ${{ runner.os }}-pio-m5atom-${{ hashFiles('platformio.ini') }}
+      - name: Install PlatformIO
+        run: pip install platformio
+      - name: Build ESP32 firmware
+        run: pio run -e m5atom
+      - name: Build LittleFS image
+        run: pio run -e m5atom -t buildfs
