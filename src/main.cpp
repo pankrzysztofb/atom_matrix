@@ -63,7 +63,20 @@ WebServer server(80);
 Preferences prefs;
 JsonDocument program;
 
+static const char *PROGRAM_PATH = "/program.json";
+static const char *PROGRAM_TMP_PATH = "/program.tmp";
+static const size_t MAX_PROGRAM_BYTES = 12000;
+static const size_t MAX_NVS_FALLBACK_BYTES = 3800;
+static const size_t MIN_FS_MARGIN_BYTES = 8192;
+
 bool editorOk = false;
+bool progSaved = false;
+size_t ramProgBytes = 0;
+char ramProgHash[9] = "";
+size_t savedProgBytes = 0;
+char savedProgHash[9] = "";
+size_t cachedFsTotal = 0;
+size_t cachedFsFree = 0;
 bool motionOk = false;
 bool inaOk = false;
 bool imuOk = false;
@@ -170,6 +183,7 @@ unsigned long btnGlitchLogAt[BTN_COUNT];
 
 void note(const char *msg);
 void saveLog();
+void updateFsStats();
 
 void noteToRing(const char *msg, bool toSerial) {
     snprintf(logRing[logNext], LOG_LEN, "%lu %s", millis(), msg);
@@ -193,6 +207,7 @@ void saveLog() {
     for (int i = 0; i < logFilled; i++) file.println(logRing[(start + i) % LOG_LINES]);
     file.close();
     logDirty = false;
+    updateFsStats();
 }
 
 void loadLog() {
@@ -775,14 +790,16 @@ void runProgram() {
     endFrame();
 }
 
-bool loadProgramText(const char *text) {
+bool loadProgramText(const char *text, bool *outNoMemory = nullptr) {
+    if (outNoMemory) *outNoMemory = false;
     JsonDocument next;
     DeserializationError err = deserializeJson(next, text);
     if (err || !next["loops"].is<JsonArray>()) {
+        if (outNoMemory && err == DeserializationError::NoMemory) *outNoMemory = true;
         Serial.printf("JSON odrzucony: %s\n", err.c_str());
         return false;
     }
-    program = next;
+    program = std::move(next);
     memset(vars, 0, sizeof(vars));
     resetServoCache();
     stopMotors();
@@ -791,22 +808,307 @@ bool loadProgramText(const char *text) {
     return true;
 }
 
-void loadStoredOrDemo() {
-    prefs.begin("atom", true);
-    String saved = prefs.getString("prog", "");
-    prefs.end();
-    if (saved.length() > 0 && loadProgramText(saved.c_str())) {
-        Serial.printf("Program z pamieci, %u B\n%s\n", (unsigned)saved.length(), saved.c_str());
-        return;
+void restorePreviousProgram() {
+    if (editorOk && LittleFS.exists(PROGRAM_PATH)) {
+        File oldFile = LittleFS.open(PROGRAM_PATH, "r");
+        if (oldFile) {
+            program.clear();
+            DeserializationError err = deserializeJson(program, oldFile);
+            oldFile.close();
+            if (!err && program["loops"].is<JsonArray>()) {
+                return;
+            }
+        }
     }
     loadProgramText(DEMO_JSON);
-    Serial.println("Program demo: zielona kropka, przycisk Atoma -> czerwone serce");
 }
 
-void saveProgram(const String &body) {
-    prefs.begin("atom", false);
-    prefs.putString("prog", body);
+uint32_t fnv1a32(const uint8_t *data, size_t len) {
+    uint32_t h = 2166136261u;
+    for (size_t i = 0; i < len; i++) {
+        h ^= data[i];
+        h *= 16777619u;
+    }
+    return h;
+}
+
+void formatHash32(uint32_t h, char out[9]) {
+    snprintf(out, 9, "%08x", (unsigned)h);
+}
+
+void updateFsStats() {
+    if (!editorOk) {
+        cachedFsTotal = 0;
+        cachedFsFree = 0;
+        return;
+    }
+    size_t total = LittleFS.totalBytes();
+    size_t used = LittleFS.usedBytes();
+    cachedFsTotal = total;
+    cachedFsFree = (total > used) ? (total - used) : 0;
+}
+
+bool readFileToString(const char *path, String &out) {
+    if (!editorOk) return false;
+    File file = LittleFS.open(path, "r");
+    if (!file || file.isDirectory()) {
+        if (file) file.close();
+        return false;
+    }
+    size_t sz = file.size();
+    if (sz == 0 || sz > MAX_PROGRAM_BYTES) {
+        file.close();
+        return false;
+    }
+    out = "";
+    if (!out.reserve(sz + 1)) {
+        file.close();
+        return false;
+    }
+    uint8_t buf[256];
+    size_t total = 0;
+    while (total < sz) {
+        size_t chunk = sz - total;
+        if (chunk > sizeof(buf)) chunk = sizeof(buf);
+        size_t got = file.read(buf, chunk);
+        if (got == 0) break;
+        if (!out.concat(buf, (unsigned int)got)) {
+            file.close();
+            out = "";
+            return false;
+        }
+        total += got;
+    }
+    file.close();
+    if (total != sz) {
+        out = "";
+        return false;
+    }
+    return true;
+}
+
+void clearLegacyNvsProgram() {
+    bool hasOld = false;
+    if (prefs.begin("atom", true)) {
+        hasOld = prefs.isKey("prog");
+        prefs.end();
+    }
+    if (hasOld && prefs.begin("atom", false)) {
+        prefs.remove("prog");
+        prefs.end();
+        Serial.println("Usunieto stary klucz prog z NVS");
+    }
+}
+
+bool saveProgram(const String &body, String &errOut) {
+    const size_t len = body.length();
+    const uint32_t expectedHash = fnv1a32((const uint8_t *)body.c_str(), len);
+
+    if (!editorOk) {
+        editorOk = LittleFS.begin(false);
+    }
+
+    if (editorOk) {
+        updateFsStats();
+        if (cachedFsFree < len + MIN_FS_MARGIN_BYTES) {
+            errOut = "no_space";
+            return false;
+        }
+        if (LittleFS.exists(PROGRAM_TMP_PATH)) {
+            LittleFS.remove(PROGRAM_TMP_PATH);
+        }
+        File tmp = LittleFS.open(PROGRAM_TMP_PATH, "w");
+        if (!tmp) {
+            errOut = "tmp_open_failed";
+            return false;
+        }
+        size_t written = tmp.write((const uint8_t *)body.c_str(), len);
+        tmp.flush();
+        tmp.close();
+        if (written != len) {
+            LittleFS.remove(PROGRAM_TMP_PATH);
+            updateFsStats();
+            errOut = (cachedFsFree < len + MIN_FS_MARGIN_BYTES) ? "no_space" : "tmp_write_incomplete";
+            return false;
+        }
+
+        // Weryfikacja rozmiaru i pełnego odczytu strumieniowo bez alokacji dużego bufora w RAM.
+        File check = LittleFS.open(PROGRAM_TMP_PATH, "r");
+        if (!check || check.size() != len) {
+            if (check) check.close();
+            LittleFS.remove(PROGRAM_TMP_PATH);
+            errOut = "tmp_verify_size";
+            return false;
+        }
+        uint8_t buf[256];
+        size_t totalRead = 0;
+        uint32_t readHash = 2166136261u;
+        while (totalRead < len) {
+            size_t chunk = len - totalRead;
+            if (chunk > sizeof(buf)) chunk = sizeof(buf);
+            size_t got = check.read(buf, chunk);
+            if (got == 0) break;
+            for (size_t i = 0; i < got; i++) {
+                readHash ^= buf[i];
+                readHash *= 16777619u;
+            }
+            totalRead += got;
+        }
+        check.close();
+        if (totalRead != len || readHash != expectedHash) {
+            LittleFS.remove(PROGRAM_TMP_PATH);
+            errOut = "tmp_verify_hash";
+            return false;
+        }
+
+        bool renamed = LittleFS.rename(PROGRAM_TMP_PATH, PROGRAM_PATH);
+        if (!renamed && LittleFS.exists(PROGRAM_PATH)) {
+            LittleFS.remove(PROGRAM_PATH);
+            renamed = LittleFS.rename(PROGRAM_TMP_PATH, PROGRAM_PATH);
+        }
+        if (!renamed) {
+            LittleFS.remove(PROGRAM_TMP_PATH);
+            errOut = "rename_failed";
+            return false;
+        }
+
+        File fin = LittleFS.open(PROGRAM_PATH, "r");
+        if (!fin || fin.size() != len) {
+            if (fin) fin.close();
+            errOut = "final_stat_failed";
+            return false;
+        }
+        fin.close();
+
+        savedProgBytes = len;
+        formatHash32(expectedHash, savedProgHash);
+        progSaved = true;
+        updateFsStats();
+        return true;
+    }
+
+    // Fallback awaryjny do NVS wyłącznie gdy LittleFS nie jest zamontowany.
+    if (len > MAX_NVS_FALLBACK_BYTES) {
+        errOut = "littlefs_unavailable_too_big_for_nvs";
+        return false;
+    }
+    if (!prefs.begin("atom", false)) {
+        errOut = "littlefs_and_nvs_unavailable";
+        return false;
+    }
+    size_t written = prefs.putString("prog", body);
+    String verify = prefs.getString("prog", "");
     prefs.end();
+    if (written != len || verify.length() != len || verify != body) {
+        if (verify.length() > 0) {
+            savedProgBytes = verify.length();
+            formatHash32(fnv1a32((const uint8_t *)verify.c_str(), verify.length()), savedProgHash);
+        }
+        errOut = "nvs_no_space";
+        return false;
+    }
+    savedProgBytes = len;
+    formatHash32(expectedHash, savedProgHash);
+    progSaved = true;
+    return true;
+}
+
+void loadStoredOrDemo() {
+    if (editorOk) {
+        String saved;
+        if (readFileToString(PROGRAM_PATH, saved) && loadProgramText(saved.c_str())) {
+            if (LittleFS.exists(PROGRAM_TMP_PATH)) {
+                LittleFS.remove(PROGRAM_TMP_PATH);
+            }
+            uint32_t h = fnv1a32((const uint8_t *)saved.c_str(), saved.length());
+            ramProgBytes = savedProgBytes = saved.length();
+            formatHash32(h, ramProgHash);
+            strcpy(savedProgHash, ramProgHash);
+            progSaved = true;
+            clearLegacyNvsProgram();
+            updateFsStats();
+            note("PROG boot littlefs");
+            Serial.printf("Program z LittleFS, %u B (%s)\n%s\n",
+                          (unsigned)saved.length(), ramProgHash, saved.c_str());
+            return;
+        }
+
+        // Odzyskanie z /program.tmp, jeśli zasilanie padło w trakcie podmiany pliku.
+        if (LittleFS.exists(PROGRAM_TMP_PATH)) {
+            if (readFileToString(PROGRAM_TMP_PATH, saved) && loadProgramText(saved.c_str())) {
+                bool renamed = LittleFS.rename(PROGRAM_TMP_PATH, PROGRAM_PATH);
+                if (!renamed && LittleFS.exists(PROGRAM_PATH)) {
+                    LittleFS.remove(PROGRAM_PATH);
+                    renamed = LittleFS.rename(PROGRAM_TMP_PATH, PROGRAM_PATH);
+                }
+                uint32_t h = fnv1a32((const uint8_t *)saved.c_str(), saved.length());
+                ramProgBytes = saved.length();
+                formatHash32(h, ramProgHash);
+                if (renamed) {
+                    savedProgBytes = saved.length();
+                    strcpy(savedProgHash, ramProgHash);
+                    progSaved = true;
+                    clearLegacyNvsProgram();
+                    note("PROG recovered tmp->FS");
+                } else {
+                    savedProgBytes = 0;
+                    savedProgHash[0] = '\0';
+                    progSaved = false;
+                    note("PROG boot tmp (rename fail)");
+                }
+                updateFsStats();
+                Serial.printf("Program odzyskany z tmp, %u B (%s)\n", (unsigned)saved.length(), ramProgHash);
+                return;
+            }
+            LittleFS.remove(PROGRAM_TMP_PATH);
+        }
+    }
+
+    // Kompatybilność wsteczna i migracja ze starego klucza NVS ("atom"/"prog").
+    String legacy;
+    if (prefs.begin("atom", true)) {
+        if (prefs.isKey("prog")) {
+            legacy = prefs.getString("prog", "");
+        }
+        prefs.end();
+    }
+    if (legacy.length() > 0 && loadProgramText(legacy.c_str())) {
+        uint32_t h = fnv1a32((const uint8_t *)legacy.c_str(), legacy.length());
+        ramProgBytes = legacy.length();
+        formatHash32(h, ramProgHash);
+        if (editorOk) {
+            String migErr;
+            if (saveProgram(legacy, migErr)) {
+                clearLegacyNvsProgram();
+                note("PROG migrated NVS->FS");
+                Serial.printf("Zmigrowano program z NVS do LittleFS (%u B, %s) i zwolniono NVS\n",
+                              (unsigned)legacy.length(), ramProgHash);
+            } else {
+                savedProgBytes = legacy.length();
+                strcpy(savedProgHash, ramProgHash);
+                progSaved = true;
+                note("PROG migrate fail; kept NVS");
+                Serial.printf("UWAGA: migracja NVS->LittleFS nieudana (%s), zostawiono w NVS\n", migErr.c_str());
+            }
+        } else {
+            savedProgBytes = legacy.length();
+            strcpy(savedProgHash, ramProgHash);
+            progSaved = true;
+            note("PROG boot NVS (no FS)");
+            Serial.printf("Program z NVS (brak LittleFS), %u B (%s)\n", (unsigned)legacy.length(), ramProgHash);
+        }
+        return;
+    }
+
+    loadProgramText(DEMO_JSON);
+    String compact;
+    serializeJson(program, compact);
+    ramProgBytes = compact.length();
+    formatHash32(fnv1a32((const uint8_t *)compact.c_str(), compact.length()), ramProgHash);
+    savedProgBytes = 0;
+    savedProgHash[0] = '\0';
+    progSaved = false;
+    Serial.println("Program demo: zielona kropka, przycisk Atoma -> czerwone serce");
 }
 
 bool powerHintUsbSwitchOff();
@@ -834,11 +1136,14 @@ void handleStatus() {
         uint8_t raw = (uint8_t)padSnap.battery;
         if (raw > 0) snprintf(padBat, sizeof(padBat), "%u", (unsigned)((raw - 1) * 100 / 254));
     }
-    char body[480];
+    char body[768];
     snprintf(body, sizeof(body),
              "{\"pad\":%s,\"model\":%s%s%s,\"padBattery\":%s,\"voltage\":%s,\"current\":%s,\"charging\":%s,"
              "\"switchHint\":%s,\"motion\":%s,\"imu\":%s,"
-             "\"tilt\":[%.1f,%.1f,%.1f],\"ssid\":\"Atom-Studio\",\"ip\":%s%s%s}",
+             "\"tilt\":[%.1f,%.1f,%.1f],\"ssid\":\"Atom-Studio\",\"ip\":%s%s%s,"
+             "\"fsOk\":%s,\"fsTotal\":%u,\"fsFree\":%u,"
+             "\"progSaved\":%s,\"progBytes\":%u,\"progHash\":%s%s%s,"
+             "\"savedBytes\":%u,\"savedHash\":%s%s%s}",
              padConnected() ? "true" : "false",
              model[0] ? "\"" : "",
              model[0] ? model : "null",
@@ -853,31 +1158,352 @@ void handleStatus() {
              tiltDeg[0], tiltDeg[1], tiltDeg[2],
              ip[0] ? "\"" : "",
              ip[0] ? ip : "null",
-             ip[0] ? "\"" : "");
+             ip[0] ? "\"" : "",
+             editorOk ? "true" : "false",
+             (unsigned)cachedFsTotal,
+             (unsigned)cachedFsFree,
+             progSaved ? "true" : "false",
+             (unsigned)ramProgBytes,
+             ramProgHash[0] ? "\"" : "",
+             ramProgHash[0] ? ramProgHash : "null",
+             ramProgHash[0] ? "\"" : "",
+             (unsigned)savedProgBytes,
+             savedProgHash[0] ? "\"" : "",
+             savedProgHash[0] ? savedProgHash : "null",
+             savedProgHash[0] ? "\"" : "");
     sendJson(200, body);
 }
 
+static String uploadRawBody;
+static File uploadTmpFile;
+static bool uploadStreamingToFs = false;
+static bool uploadFsWriteErr = false;
+static size_t uploadRawTotal = 0;
+static size_t uploadRawWritten = 0;
+static uint32_t uploadStreamHash = 2166136261u;
+static bool uploadRawTooBig = false;
+static bool uploadRawAllocFail = false;
+static bool uploadRawAborted = false;
+
+void handleUploadRaw() {
+    HTTPRaw &raw = server.raw();
+    if (raw.status == RAW_START) {
+        if (uploadTmpFile) uploadTmpFile.close();
+        uploadRawBody = String();
+        uploadStreamingToFs = false;
+        uploadFsWriteErr = false;
+        uploadRawTotal = 0;
+        uploadRawWritten = 0;
+        uploadStreamHash = 2166136261u;
+        uploadRawTooBig = false;
+        uploadRawAllocFail = false;
+        uploadRawAborted = false;
+
+        int cl = server.clientContentLength();
+        if (cl > (int)MAX_PROGRAM_BYTES) {
+            uploadRawTooBig = true;
+            return;
+        }
+        if (editorOk && cl > 0) {
+            updateFsStats();
+            if (cachedFsFree >= (size_t)cl + MIN_FS_MARGIN_BYTES) {
+                if (LittleFS.exists(PROGRAM_TMP_PATH)) {
+                    LittleFS.remove(PROGRAM_TMP_PATH);
+                }
+                uploadTmpFile = LittleFS.open(PROGRAM_TMP_PATH, "w");
+                if (uploadTmpFile) {
+                    uploadStreamingToFs = true;
+                    return;
+                }
+            }
+        }
+        if (cl > 0) {
+            if (!uploadRawBody.reserve((size_t)cl + 1)) {
+                uploadRawAllocFail = true;
+            }
+        }
+    } else if (raw.status == RAW_WRITE) {
+        uploadRawTotal += raw.currentSize;
+        if (uploadRawTotal > MAX_PROGRAM_BYTES) {
+            uploadRawTooBig = true;
+            uploadRawBody = String();
+            if (uploadTmpFile) {
+                uploadTmpFile.close();
+                LittleFS.remove(PROGRAM_TMP_PATH);
+            }
+            uploadStreamingToFs = false;
+            return;
+        }
+        if (uploadStreamingToFs) {
+            if (!uploadFsWriteErr && raw.currentSize > 0) {
+                for (size_t i = 0; i < raw.currentSize; i++) {
+                    uploadStreamHash ^= raw.buf[i];
+                    uploadStreamHash *= 16777619u;
+                }
+                size_t w = uploadTmpFile.write(raw.buf, raw.currentSize);
+                uploadRawWritten += w;
+                if (w != raw.currentSize) {
+                    uploadFsWriteErr = true;
+                    uploadTmpFile.close();
+                    LittleFS.remove(PROGRAM_TMP_PATH);
+                }
+            }
+            return;
+        }
+        if (!uploadRawTooBig && !uploadRawAllocFail && raw.currentSize > 0) {
+            if (!uploadRawBody.concat(raw.buf, (unsigned int)raw.currentSize)) {
+                uploadRawAllocFail = true;
+                uploadRawBody = String();
+            }
+        }
+    } else if (raw.status == RAW_END) {
+        if (uploadTmpFile) {
+            uploadTmpFile.flush();
+            uploadTmpFile.close();
+        }
+    } else if (raw.status == RAW_ABORTED) {
+        if (uploadTmpFile) {
+            uploadTmpFile.close();
+            LittleFS.remove(PROGRAM_TMP_PATH);
+        }
+        uploadStreamingToFs = false;
+        uploadRawAborted = true;
+        uploadRawBody = String();
+    }
+}
+
 void handleUpload() {
-    if (!server.hasArg("plain")) {
-        sendJson(400, "{\"ok\":false,\"error\":\"empty\"}");
+    if (uploadTmpFile) {
+        uploadTmpFile.flush();
+        uploadTmpFile.close();
+    }
+    if (uploadRawAborted) {
+        uploadRawBody = String();
+        if (uploadStreamingToFs) LittleFS.remove(PROGRAM_TMP_PATH);
+        uploadStreamingToFs = false;
+        sendJson(400, "{\"ok\":false,\"runningInRam\":false,\"saved\":false,\"error\":\"aborted\"}");
         return;
     }
-    String body = server.arg("plain");
-    if (body.length() > 12000) {
-        sendJson(413, "{\"ok\":false,\"error\":\"too_big\"}");
+    if (uploadRawTooBig) {
+        uploadRawBody = String();
+        if (uploadStreamingToFs) LittleFS.remove(PROGRAM_TMP_PATH);
+        uploadStreamingToFs = false;
+        char resp[144];
+        snprintf(resp, sizeof(resp),
+                 "{\"ok\":false,\"runningInRam\":false,\"saved\":false,\"error\":\"too_big\",\"bytes\":%u,\"maxBytes\":%u}",
+                 (unsigned)uploadRawTotal, (unsigned)MAX_PROGRAM_BYTES);
+        sendJson(413, resp);
         return;
     }
-    if (!loadProgramText(body.c_str())) {
-        sendJson(400, "{\"ok\":false,\"error\":\"json\"}");
+
+    if (uploadStreamingToFs) {
+        uploadStreamingToFs = false;
+        if (uploadRawTotal == 0) {
+            LittleFS.remove(PROGRAM_TMP_PATH);
+            sendJson(400, "{\"ok\":false,\"runningInRam\":false,\"saved\":false,\"error\":\"empty\"}");
+            return;
+        }
+        if (uploadFsWriteErr || uploadRawWritten != uploadRawTotal) {
+            LittleFS.remove(PROGRAM_TMP_PATH);
+            updateFsStats();
+            const char *errCode = (cachedFsFree < uploadRawTotal + MIN_FS_MARGIN_BYTES) ? "no_space" : "tmp_write_incomplete";
+            int st = (!strcmp(errCode, "no_space")) ? 507 : 500;
+            char resp[192];
+            snprintf(resp, sizeof(resp),
+                     "{\"ok\":false,\"runningInRam\":false,\"saved\":false,\"error\":\"%s\",\"bytes\":%u,\"fsFree\":%u}",
+                     errCode, (unsigned)uploadRawTotal, (unsigned)cachedFsFree);
+            sendJson(st, resp);
+            return;
+        }
+
+        // Krok A: Weryfikacja rozmiaru, hasha i flagi IMU z /program.tmp przez okno na stosie.
+        File check = LittleFS.open(PROGRAM_TMP_PATH, "r");
+        if (!check || check.size() != uploadRawTotal) {
+            if (check) check.close();
+            LittleFS.remove(PROGRAM_TMP_PATH);
+            sendJson(500, "{\"ok\":false,\"runningInRam\":false,\"saved\":false,\"error\":\"tmp_verify_size\"}");
+            return;
+        }
+        uint8_t buf[256];
+        char window[256 + 8];
+        size_t overlap = 0;
+        size_t totalRead = 0;
+        uint32_t readHash = 2166136261u;
+        bool nextUsesImu = false;
+        while (totalRead < uploadRawTotal) {
+            size_t chunk = uploadRawTotal - totalRead;
+            if (chunk > sizeof(buf)) chunk = sizeof(buf);
+            size_t got = check.read(buf, chunk);
+            if (got == 0) break;
+            for (size_t i = 0; i < got; i++) {
+                readHash ^= buf[i];
+                readHash *= 16777619u;
+            }
+            memcpy(window + overlap, buf, got);
+            window[overlap + got] = '\0';
+            if (!nextUsesImu && (strstr(window, "\"tilt\"") || strstr(window, "\"gyro\""))) {
+                nextUsesImu = true;
+            }
+            size_t combined = overlap + got;
+            overlap = combined >= 7 ? 7 : combined;
+            memmove(window, window + combined - overlap, overlap);
+            totalRead += got;
+        }
+        check.close();
+        if (totalRead != uploadRawTotal || readHash != uploadStreamHash) {
+            LittleFS.remove(PROGRAM_TMP_PATH);
+            sendJson(500, "{\"ok\":false,\"runningInRam\":false,\"saved\":false,\"error\":\"tmp_verify_hash\"}");
+            return;
+        }
+
+        // Krok B: Zwolnij stary AST przed parsowaniem z pliku, z pełnym rollbackiem w razie błędu.
+        program.clear();
+        File jf = LittleFS.open(PROGRAM_TMP_PATH, "r");
+        DeserializationError err = jf ? deserializeJson(program, jf) : DeserializationError::InvalidInput;
+        if (jf) jf.close();
+        if (err || !program["loops"].is<JsonArray>()) {
+            Serial.printf("JSON odrzucony: %s\n", err.c_str());
+            LittleFS.remove(PROGRAM_TMP_PATH);
+            restorePreviousProgram();
+            if (err == DeserializationError::NoMemory) {
+                char resp[144];
+                snprintf(resp, sizeof(resp),
+                         "{\"ok\":false,\"runningInRam\":false,\"saved\":false,\"error\":\"too_big\",\"bytes\":%u,\"maxBytes\":%u}",
+                         (unsigned)uploadRawTotal, (unsigned)MAX_PROGRAM_BYTES);
+                sendJson(413, resp);
+            } else {
+                sendJson(400, "{\"ok\":false,\"runningInRam\":false,\"saved\":false,\"error\":\"json\"}");
+            }
+            return;
+        }
+
+        // Krok C: Aktywacja programu w RAM i atomowa podmiana /program.tmp -> /program.json.
+        memset(vars, 0, sizeof(vars));
+        resetServoCache();
+        stopMotors();
+        programUsesImu = nextUsesImu;
+        ramProgBytes = uploadRawTotal;
+        formatHash32(uploadStreamHash, ramProgHash);
+
+        bool renamed = LittleFS.rename(PROGRAM_TMP_PATH, PROGRAM_PATH);
+        if (!renamed && LittleFS.exists(PROGRAM_PATH)) {
+            LittleFS.remove(PROGRAM_PATH);
+            renamed = LittleFS.rename(PROGRAM_TMP_PATH, PROGRAM_PATH);
+        }
+        bool finalOk = false;
+        if (renamed) {
+            File fin = LittleFS.open(PROGRAM_PATH, "r");
+            if (fin && fin.size() == uploadRawTotal) finalOk = true;
+            if (fin) fin.close();
+        } else {
+            LittleFS.remove(PROGRAM_TMP_PATH);
+        }
+
+        char msg[64];
+        char resp[256];
+        if (finalOk) {
+            savedProgBytes = uploadRawTotal;
+            strcpy(savedProgHash, ramProgHash);
+            progSaved = true;
+            updateFsStats();
+            snprintf(msg, sizeof(msg), "UPLOAD ok %uB %s", (unsigned)ramProgBytes, ramProgHash);
+            note(msg);
+            Serial.printf("Program wgrany i zapisany, %u B (%s)\n", (unsigned)ramProgBytes, ramProgHash);
+            snprintf(resp, sizeof(resp),
+                     "{\"ok\":true,\"runningInRam\":true,\"saved\":true,\"bytes\":%u,\"hash\":\"%s\",\"fsFree\":%u}",
+                     (unsigned)ramProgBytes, ramProgHash, (unsigned)cachedFsFree);
+            sendJson(200, resp);
+            return;
+        }
+
+        progSaved = false;
+        updateFsStats();
+        snprintf(msg, sizeof(msg), "UPLOAD ERR rename_failed %uB", (unsigned)ramProgBytes);
+        note(msg);
+        Serial.printf("BLAD zapisu programu (%u B, %s): rename_failed\n",
+                      (unsigned)ramProgBytes, ramProgHash);
+        snprintf(resp, sizeof(resp),
+                 "{\"ok\":false,\"runningInRam\":true,\"saved\":false,\"error\":\"rename_failed\",\"bytes\":%u,\"hash\":\"%s\",\"fsFree\":%u}",
+                 (unsigned)ramProgBytes, ramProgHash, (unsigned)cachedFsFree);
+        sendJson(500, resp);
         return;
     }
-    saveProgram(body);
-    Serial.printf("Program wgrany, %u B\n", (unsigned)body.length());
-    sendJson(200, "{\"ok\":true}");
+
+    if (uploadRawAllocFail) {
+        uploadRawBody = String();
+        sendJson(507, "{\"ok\":false,\"runningInRam\":false,\"saved\":false,\"error\":\"ram_full\"}");
+        return;
+    }
+
+    String body = std::move(uploadRawBody);
+    uploadRawBody = String();
+    if (body.length() == 0 && uploadRawTotal == 0 && server.hasArg("plain")) {
+        body = server.arg("plain");
+    }
+    if (body.length() == 0) {
+        sendJson(400, "{\"ok\":false,\"runningInRam\":false,\"saved\":false,\"error\":\"empty\"}");
+        return;
+    }
+    if (body.length() > MAX_PROGRAM_BYTES) {
+        char resp[144];
+        snprintf(resp, sizeof(resp),
+                 "{\"ok\":false,\"runningInRam\":false,\"saved\":false,\"error\":\"too_big\",\"bytes\":%u,\"maxBytes\":%u}",
+                 (unsigned)body.length(), (unsigned)MAX_PROGRAM_BYTES);
+        sendJson(413, resp);
+        return;
+    }
+    bool noMem = false;
+    if (!loadProgramText(body.c_str(), &noMem)) {
+        if (noMem) {
+            char resp[144];
+            snprintf(resp, sizeof(resp),
+                     "{\"ok\":false,\"runningInRam\":false,\"saved\":false,\"error\":\"too_big\",\"bytes\":%u,\"maxBytes\":%u}",
+                     (unsigned)body.length(), (unsigned)MAX_PROGRAM_BYTES);
+            sendJson(413, resp);
+        } else {
+            sendJson(400, "{\"ok\":false,\"runningInRam\":false,\"saved\":false,\"error\":\"json\"}");
+        }
+        return;
+    }
+
+    ramProgBytes = body.length();
+    formatHash32(fnv1a32((const uint8_t *)body.c_str(), body.length()), ramProgHash);
+
+    String saveErr;
+    bool saved = saveProgram(body, saveErr);
+    char msg[64];
+    char resp[256];
+    if (saved) {
+        snprintf(msg, sizeof(msg), "UPLOAD ok %uB %s", (unsigned)ramProgBytes, ramProgHash);
+        note(msg);
+        Serial.printf("Program wgrany i zapisany, %u B (%s)\n", (unsigned)ramProgBytes, ramProgHash);
+        snprintf(resp, sizeof(resp),
+                 "{\"ok\":true,\"runningInRam\":true,\"saved\":true,\"bytes\":%u,\"hash\":\"%s\",\"fsFree\":%u}",
+                 (unsigned)ramProgBytes, ramProgHash, (unsigned)cachedFsFree);
+        sendJson(200, resp);
+        return;
+    }
+
+    progSaved = (savedProgHash[0] != '\0' && savedProgBytes == ramProgBytes && strcmp(savedProgHash, ramProgHash) == 0);
+    snprintf(msg, sizeof(msg), "UPLOAD ERR %s %uB", saveErr.c_str(), (unsigned)ramProgBytes);
+    note(msg);
+    Serial.printf("BLAD zapisu programu (%u B, %s): %s\n",
+                  (unsigned)ramProgBytes, ramProgHash, saveErr.c_str());
+    int status = (saveErr == "no_space" || saveErr == "nvs_no_space" || saveErr == "littlefs_unavailable_too_big_for_nvs")
+                     ? 507
+                     : 500;
+    snprintf(resp, sizeof(resp),
+             "{\"ok\":false,\"runningInRam\":true,\"saved\":false,\"error\":\"%s\",\"bytes\":%u,\"hash\":\"%s\",\"fsFree\":%u}",
+             saveErr.c_str(), (unsigned)ramProgBytes, ramProgHash, (unsigned)cachedFsFree);
+    sendJson(status, resp);
 }
 
 void handleProgram() {
     String body;
+    if (progSaved && editorOk && LittleFS.exists(PROGRAM_PATH) && readFileToString(PROGRAM_PATH, body)) {
+        sendJson(200, body);
+        return;
+    }
     serializeJson(program, body);
     if (!body.length()) body = "{\"loops\":[]}";
     sendJson(200, body);
@@ -1098,6 +1724,7 @@ void setup() {
     BP32.enableNewBluetoothConnections(true);
 
     editorOk = LittleFS.begin(false);
+    updateFsStats();
     Serial.println(editorOk ? "Edytor jest w pamieci Atoma" : "Brak edytora w pamieci Atoma");
     loadLog();
     dumpLog();
@@ -1105,7 +1732,7 @@ void setup() {
 
     server.on("/api/status", HTTP_GET, handleStatus);
     server.on("/api/status", HTTP_OPTIONS, handleOptions);
-    server.on("/api/upload", HTTP_POST, handleUpload);
+    server.on("/api/upload", HTTP_POST, handleUpload, handleUploadRaw);
     server.on("/api/upload", HTTP_OPTIONS, handleOptions);
     server.on("/api/program", HTTP_GET, handleProgram);
     server.on("/api/program", HTTP_OPTIONS, handleOptions);

@@ -112,9 +112,26 @@
       background: var(--bg);
       color: var(--ink);
     }
+    body {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .visually-hidden:where(:not(:focus-within, :active)) {
+      position: absolute !important;
+      clip-path: inset(50%) !important;
+      overflow: hidden !important;
+      width: 1px !important;
+      height: 1px !important;
+      margin: -1px !important;
+      padding: 0 !important;
+      border: 0 !important;
+      white-space: nowrap !important;
+    }
 
     /* —— HUD —— */
     .hud {
+      flex: 0 0 54px;
       height: 54px;
       background: var(--panel);
       border-bottom: 1px solid var(--line);
@@ -177,7 +194,13 @@
       font-weight: 800;
       font-size: 12px;
       padding: 9px 14px;
+      min-inline-size: 24px;
+      min-block-size: 24px;
       transition: transform 0.12s ease, background 0.15s ease, box-shadow 0.15s ease;
+    }
+    :where(.btn, .icon-btn, .toast-close, .draft-btn):focus-visible {
+      outline: 3px solid #0f766e;
+      outline-offset: 2px;
     }
     .btn:active { transform: scale(0.96); }
     .btn-ghost {
@@ -210,14 +233,80 @@
       color: #64748b;
       box-shadow: none;
     }
+    .btn-primary.is-error {
+      background: linear-gradient(90deg, #ef4444, #dc2626);
+      box-shadow: 0 8px 18px rgba(220, 38, 38, 0.25);
+    }
+    .btn-primary.is-error:hover {
+      background: linear-gradient(90deg, #dc2626, #b91c1c);
+    }
+    .btn-primary.is-ram-only {
+      background: linear-gradient(90deg, #dc2626, #ea580c);
+      box-shadow: 0 8px 18px rgba(220, 38, 38, 0.30);
+    }
+    .btn-primary.is-ram-only:hover {
+      background: linear-gradient(90deg, #b91c1c, #c2410c);
+    }
     .btn-primary svg.spin { animation: atom-spin 0.7s linear infinite; }
     @keyframes atom-spin { to { transform: rotate(360deg); } }
     @media (max-width: 720px) {
       .btn { padding: 9px 11px; }
     }
 
+    .draft-banner {
+      flex: 0 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px 14px;
+      flex-wrap: wrap;
+      padding: 8px 16px;
+      background: #fffbeb;
+      border-bottom: 1px solid #fcd34d;
+      color: #78350f;
+      font-size: 12.5px;
+      font-weight: 600;
+      z-index: 9;
+    }
+    .draft-banner[hidden] { display: none; }
+    .draft-banner-msg {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+    .draft-banner-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .draft-btn {
+      border-radius: 9px;
+      padding: 6px 12px;
+      min-inline-size: 24px;
+      min-block-size: 28px;
+      font-size: 12px;
+      font-weight: 700;
+      font-family: inherit;
+      cursor: pointer;
+    }
+    .draft-btn-restore {
+      border: 1px solid #d97706;
+      background: #f59e0b;
+      color: #ffffff;
+    }
+    .draft-btn-restore:hover { background: #d97706; }
+    .draft-btn-dismiss {
+      border: 1px solid #fcd34d;
+      background: #ffffff;
+      color: #78350f;
+    }
+    .draft-btn-dismiss:hover { background: #fef3c7; }
+
     #blocklyDiv {
-      height: calc(100vh - 54px);
+      flex: 1 1 auto;
+      min-height: 0;
       width: 100vw;
       background: var(--bg);
     }
@@ -656,32 +745,104 @@
       font-size: 18px;
       cursor: pointer;
       line-height: 1;
+      min-inline-size: 28px;
+      min-block-size: 28px;
+      border-radius: 8px;
     }
     .icon-btn:hover { color: var(--ink); }
 
-    #toast {
+    .toast-region {
       position: fixed;
       right: 20px;
       bottom: 20px;
+      z-index: 60;
+      pointer-events: none;
+    }
+    #toast {
+      position: fixed;
+      inset: auto 20px 20px auto;
+      margin: 0;
       background: #ecfdf5;
       color: #064e3b;
       border: 1px solid #a7f3d0;
-      padding: 12px 16px;
+      padding: 12px 12px 12px 16px;
       border-radius: 14px;
       font-weight: 700;
-      box-shadow: 0 12px 28px rgba(15, 23, 42, 0.12);
-      transform: translateY(110%);
+      box-shadow: 0 12px 28px rgba(15, 23, 42, 0.14);
+      max-width: min(400px, calc(100vw - 32px));
+      pointer-events: auto;
+      display: none;
+      align-items: flex-start;
+      gap: 10px;
+      transform: translateY(16px);
       opacity: 0;
-      transition: transform 0.25s ease, opacity 0.25s ease;
-      z-index: 60;
-      max-width: min(360px, calc(100vw - 32px));
+      transition: transform 0.22s ease, opacity 0.22s ease, display 0.22s ease;
+      transition-behavior: allow-discrete;
     }
-    #toast.show {
+    #toast:is(:popover-open, .\:popover-open, .show) {
+      display: flex;
       transform: translateY(0);
       opacity: 1;
     }
-    #toast .toast-title { font-size: 13px; font-weight: 800; }
-    #toast .toast-sub { font-size: 11px; font-weight: 600; color: #047857; margin-top: 2px; }
+    @starting-style {
+      #toast:is(:popover-open, .\:popover-open, .show) {
+        transform: translateY(16px);
+        opacity: 0;
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      #toast {
+        transition: none;
+        transform: none;
+      }
+      @starting-style {
+        #toast:is(:popover-open, .\:popover-open, .show) {
+          transform: none;
+          opacity: 1;
+        }
+      }
+    }
+    #toast .toast-body {
+      min-width: 0;
+      flex: 1 1 auto;
+      overflow-wrap: anywhere;
+    }
+    #toast .toast-title { font-size: 13px; font-weight: 800; line-height: 1.3; }
+    #toast .toast-sub { font-size: 11.5px; font-weight: 600; color: #047857; margin-top: 3px; line-height: 1.35; }
+    #toast .toast-close {
+      flex: 0 0 auto;
+      min-inline-size: 28px;
+      min-block-size: 28px;
+      padding: 2px 6px;
+      border: none;
+      border-radius: 8px;
+      background: transparent;
+      color: currentColor;
+      opacity: 0.72;
+      font-size: 17px;
+      font-weight: 800;
+      line-height: 1;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    #toast .toast-close:hover {
+      opacity: 1;
+      background: rgba(15, 23, 42, 0.08);
+    }
+    #toast.is-warn {
+      background: #fffbeb;
+      color: #78350f;
+      border-color: #fcd34d;
+    }
+    #toast.is-warn .toast-sub { color: #92400e; }
+    #toast.is-error {
+      background: #fef2f2;
+      color: #7f1d1d;
+      border-color: #fca5a5;
+    }
+    #toast.is-error .toast-sub { color: #991b1b; }
   </style>
 </head>
 <body>
@@ -711,6 +872,16 @@
       </button>
     </div>
   </header>
+
+  <div id="draftBanner" class="draft-banner" hidden>
+    <div class="draft-banner-msg">
+      <span id="draftBannerText">W tej przeglądarce jest niezgrana wersja robocza programu (inna niż w pamięci Atoma).</span>
+    </div>
+    <div class="draft-banner-actions">
+      <button type="button" class="draft-btn draft-btn-restore" id="restoreDraftBtn">Przywróć lokalną wersję</button>
+      <button type="button" class="draft-btn draft-btn-dismiss" id="dismissDraftBtn">Zostaw wersję z Atoma</button>
+    </div>
+  </div>
 
   <div id="blocklyDiv"></div>
 
@@ -798,10 +969,18 @@
     </div>
   </div>
 
-  <div id="toast">
-    <div class="toast-title" id="toastTitle">Program wgrany</div>
-    <div class="toast-sub" id="toastSub">Transmisja zakończona.</div>
+  <div class="toast-region" role="region" aria-label="Powiadomienia">
+    <div id="toast" popover="manual">
+      <div class="toast-body">
+        <div class="toast-title" id="toastTitle">Program wgrany</div>
+        <div class="toast-sub" id="toastSub">Transmisja zakończona.</div>
+      </div>
+      <button type="button" class="toast-close" id="toastClose" popovertarget="toast" popovertargetaction="hide" aria-label="Zamknij powiadomienie">×</button>
+    </div>
   </div>
+
+  <div id="srPolite" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
+  <div id="srAssertive" class="visually-hidden" role="alert" aria-atomic="true"></div>
 
   <!-- Program startowy (przed <script>, żeby był w DOM przy starcie) -->
   <xml xmlns="https://developers.google.com/blockly/xml" id="starterProgram" style="display:none">
@@ -2557,21 +2736,165 @@
 
 
   // =========================================================================
-  // UI: JSON / Upload / Toast
+  // UI: JSON / Upload / Toast / Kopia robocza (localStorage)
   // =========================================================================
-  function showToast(title, sub) {
-    const toast = document.getElementById('toast');
-    document.getElementById('toastTitle').textContent = title;
-    document.getElementById('toastSub').textContent = sub || '';
-    toast.classList.add('show');
-    clearTimeout(showToast._t);
-    showToast._t = setTimeout(function () {
-      toast.classList.remove('show');
-    }, 3200);
+  const MAX_PROGRAM_BYTES = 12000;
+  const DRAFT_KEY = 'atomStudio.draft.v1';
+  const CONFLICT_BACKUP_KEY = 'atomStudio.conflictBackup.v1';
+  const textEncoder = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
+
+  function utf8Bytes(str) {
+    if (textEncoder) return textEncoder.encode(str);
+    const out = [];
+    const s = unescape(encodeURIComponent(str));
+    for (let i = 0; i < s.length; i++) out.push(s.charCodeAt(i));
+    return out;
   }
+
+  function utf8ByteLength(str) {
+    return utf8Bytes(str).length;
+  }
+
+  function fnv1aHex(str) {
+    const bytes = utf8Bytes(str);
+    let h = 0x811c9dc5;
+    for (let i = 0; i < bytes.length; i++) {
+      h ^= bytes[i];
+      h = Math.imul(h, 0x01000193);
+    }
+    return (h >>> 0).toString(16).padStart(8, '0');
+  }
+
+  let pendingToast = null;
+  let toastTimer = null;
+  let toastPendingAutoHideMs = 0;
+  let toastReturnFocus = null;
+
+  function announceSr(text, assertive) {
+    const el = document.getElementById(assertive ? 'srAssertive' : 'srPolite');
+    if (!el) return;
+    el.textContent = '';
+    setTimeout(function () {
+      el.textContent = text;
+    }, 20);
+  }
+
+  function isToastOpen(toast) {
+    if (!toast) return false;
+    if (toast.classList.contains('show')) return true;
+    try { return toast.matches(':popover-open'); } catch (e) { return false; }
+  }
+
+  function hideToast() {
+    const toast = document.getElementById('toast');
+    clearTimeout(toastTimer);
+    toastTimer = null;
+    toastPendingAutoHideMs = 0;
+    if (!toast) return;
+    const focusInside = toast.contains(document.activeElement);
+    toast.classList.remove('show');
+    if (typeof toast.hidePopover === 'function') {
+      try {
+        if (toast.matches(':popover-open')) toast.hidePopover();
+      } catch (e) { /* ignore */ }
+    }
+    if (focusInside && toastReturnFocus && typeof toastReturnFocus.focus === 'function') {
+      try { toastReturnFocus.focus({ preventScroll: true }); } catch (e) { /* ignore */ }
+    }
+    toastReturnFocus = null;
+  }
+
+  function scheduleToastHide(delayMs) {
+    clearTimeout(toastTimer);
+    toastPendingAutoHideMs = delayMs;
+    if (!delayMs) return;
+    toastTimer = setTimeout(function () {
+      const toast = document.getElementById('toast');
+      if (toast && toast.matches(':focus-within, :hover')) return;
+      hideToast();
+    }, delayMs);
+  }
+
+  function showToast(title, sub, opts) {
+    const modal = document.getElementById('jsonModal');
+    if (modal && modal.classList.contains('open')) {
+      pendingToast = { title: title, sub: sub, opts: opts || {} };
+      return;
+    }
+    const toast = document.getElementById('toast');
+    if (!toast) return;
+    const options = opts || {};
+    const type = options.type || 'success';
+    const persistent = !!options.persistent || type === 'error';
+
+    document.getElementById('toastTitle').textContent = title;
+    const subEl = document.getElementById('toastSub');
+    subEl.textContent = sub || '';
+    subEl.hidden = !sub;
+
+    toast.classList.remove('is-success', 'is-warn', 'is-error');
+    toast.classList.add('is-' + type);
+
+    if (!isToastOpen(toast)) {
+      toastReturnFocus = document.activeElement;
+    }
+    toast.classList.add('show');
+    if (typeof toast.showPopover === 'function') {
+      try {
+        if (!toast.matches(':popover-open')) toast.showPopover();
+      } catch (e) { /* fallback class .show */ }
+    }
+
+    announceSr(sub ? (title + '. ' + sub) : title, type === 'error');
+
+    if (persistent) {
+      clearTimeout(toastTimer);
+      toastTimer = null;
+      toastPendingAutoHideMs = 0;
+    } else {
+      scheduleToastHide(options.durationMs || (type === 'warn' ? 10000 : 3800));
+    }
+  }
+
+  (function wireToastEvents() {
+    const toast = document.getElementById('toast');
+    const closeBtn = document.getElementById('toastClose');
+    if (closeBtn) {
+      closeBtn.addEventListener('click', function () {
+        hideToast();
+      });
+    }
+    if (toast) {
+      toast.addEventListener('toggle', function (ev) {
+        if (ev && ev.newState === 'closed') {
+          clearTimeout(toastTimer);
+          toastTimer = null;
+          toastPendingAutoHideMs = 0;
+          toast.classList.remove('show');
+        }
+      });
+      toast.addEventListener('mouseleave', function () {
+        if (toastPendingAutoHideMs && !toast.matches(':focus-within')) {
+          scheduleToastHide(1400);
+        }
+      });
+      toast.addEventListener('focusout', function () {
+        setTimeout(function () {
+          if (toastPendingAutoHideMs && !toast.matches(':focus-within, :hover')) {
+            scheduleToastHide(1400);
+          }
+        }, 0);
+      });
+    }
+  })();
 
   function closeJsonModal() {
     document.getElementById('jsonModal').classList.remove('open');
+    if (pendingToast) {
+      const queued = pendingToast;
+      pendingToast = null;
+      showToast(queued.title, queued.sub, queued.opts);
+    }
   }
 
   window.showGeneratedJson = function () {
@@ -2582,68 +2905,320 @@
 
   window.closeJsonModal = closeJsonModal;
 
-  let uploadedProgram = null;
+  let savedAtomHash = null;
+  let lastKnownAtomRamHash = null;
+  let lastKnownAtomSavedHash = null;
+  let lastKnownAtomProgSaved = null;
+  let lastUploadIssue = null; // null | 'offline' | 'rejected' | 'ram_only'
+  let hasUnsavedSessionEdits = false;
+  let isProgrammaticLoad = false;
+  let workspaceInitialized = false;
   let uploadBusy = false;
+  let pendingLocalDraft = null;
+  let draftSaveTimer = null;
 
   function programKey() {
     return JSON.stringify(generateRobotPayload());
   }
 
-  function rememberUploadedProgram() {
-    uploadedProgram = programKey();
-    refreshUploadButton();
+  function currentProgramHash() {
+    return fnv1aHex(programKey());
   }
+
+  function readDraft(key) {
+    try {
+      const raw = localStorage.getItem(key || DRAFT_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || !parsed.payload || !Array.isArray(parsed.payload.loops)) return null;
+      return parsed;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function writeDraftKey(key, obj) {
+    try {
+      localStorage.setItem(key, JSON.stringify(obj));
+    } catch (e) { /* quota / private mode */ }
+  }
+
+  function saveDraftNow(overrideSyncedHash) {
+    clearTimeout(draftSaveTimer);
+    draftSaveTimer = null;
+    const payload = generateRobotPayload();
+    const body = JSON.stringify(payload);
+    const hash = fnv1aHex(body);
+    let xml = '';
+    try {
+      xml = Blockly.utils.xml.domToText(Blockly.Xml.workspaceToDom(workspace));
+    } catch (e) {
+      xml = '';
+    }
+    const prev = readDraft(DRAFT_KEY);
+    const synced = overrideSyncedHash !== undefined
+      ? overrideSyncedHash
+      : (savedAtomHash !== null ? savedAtomHash : (prev ? prev.lastSyncedHash : null));
+    writeDraftKey(DRAFT_KEY, {
+      v: 1,
+      xml: xml,
+      payload: payload,
+      hash: hash,
+      lastSyncedHash: synced,
+      savedAt: Date.now()
+    });
+  }
+
+  function scheduleDraftSave() {
+    if (isProgrammaticLoad || pendingLocalDraft) return;
+    clearTimeout(draftSaveTimer);
+    draftSaveTimer = setTimeout(function () {
+      saveDraftNow();
+    }, 250);
+  }
+
+  function showDraftBanner(draft) {
+    pendingLocalDraft = draft;
+    const banner = document.getElementById('draftBanner');
+    if (banner) {
+      banner.hidden = false;
+      Blockly.svgResize(workspace);
+    }
+  }
+
+  function hideDraftBanner() {
+    pendingLocalDraft = null;
+    const banner = document.getElementById('draftBanner');
+    if (banner) {
+      banner.hidden = true;
+      Blockly.svgResize(workspace);
+    }
+  }
+
+  function loadWorkspaceFromDraft(draft) {
+    if (draft && draft.xml) {
+      try {
+        const dom = Blockly.utils.xml.textToDom(draft.xml);
+        Blockly.Events.disable();
+        try {
+          workspace.clear();
+          Blockly.Xml.domToWorkspace(dom, workspace);
+        } finally {
+          Blockly.Events.enable();
+        }
+        paintWorkspaceShadows(workspace);
+        Blockly.svgResize(workspace);
+        return true;
+      } catch (err) {
+        console.warn('[Atom Studio] Błąd odczytu XML kopii roboczej, używam JSON:', err);
+      }
+    }
+    if (draft && draft.payload && Array.isArray(draft.payload.loops)) {
+      buildWorkspaceFromProgram(draft.payload);
+      return true;
+    }
+    return false;
+  }
+
+  (function wireDraftBanner() {
+    const restoreBtn = document.getElementById('restoreDraftBtn');
+    const dismissBtn = document.getElementById('dismissDraftBtn');
+    if (restoreBtn) {
+      restoreBtn.addEventListener('click', function () {
+        if (!pendingLocalDraft) return;
+        const draft = pendingLocalDraft;
+        isProgrammaticLoad = true;
+        try {
+          loadWorkspaceFromDraft(draft);
+        } finally {
+          isProgrammaticLoad = false;
+        }
+        hideDraftBanner();
+        hasUnsavedSessionEdits = true;
+        lastUploadIssue = null;
+        saveDraftNow(savedAtomHash);
+        refreshUploadButton();
+        showToast('Przywrócono lokalną wersję', 'Kliknij „WGRAJ DO ROBOTA”, aby zapisać ją na Atomie.', { type: 'warn' });
+      });
+    }
+    if (dismissBtn) {
+      dismissBtn.addEventListener('click', function () {
+        hideDraftBanner();
+        hasUnsavedSessionEdits = false;
+        saveDraftNow(savedAtomHash);
+        refreshUploadButton();
+      });
+    }
+  })();
 
   function refreshUploadButton() {
     const btn = document.getElementById('uploadBtn');
     const label = document.getElementById('uploadBtnText');
     if (!btn || uploadBusy) return;
-    const dirty = uploadedProgram == null || programKey() !== uploadedProgram;
-    btn.disabled = !dirty;
-    btn.classList.toggle('is-clean', !dirty);
-    btn.title = dirty
-      ? 'Są zmiany, których nie ma na Atomie'
-      : 'Ten program już jest na Atomie';
-    if (label) label.textContent = dirty ? 'WGRAJ DO ROBOTA' : 'WGRANE';
+    const currHash = currentProgramHash();
+    const isSynced = savedAtomHash !== null && currHash === savedAtomHash && lastUploadIssue !== 'ram_only';
+    btn.classList.remove('is-clean', 'is-error', 'is-ram-only');
+
+    if (lastUploadIssue === 'ram_only') {
+      btn.disabled = false;
+      btn.classList.add('is-ram-only');
+      btn.title = 'UWAGA: Program działa tylko w RAM i nie został trwale zapisany na flash!';
+      if (label) label.textContent = 'TYLKO W RAM — ZAPISZ PONOWNIE';
+      return;
+    }
+    if (lastUploadIssue === 'offline') {
+      btn.disabled = false;
+      btn.classList.add('is-error');
+      btn.title = 'Brak połączenia z Atomem podczas ostatniej próby wgrywania';
+      if (label) label.textContent = 'BŁĄD SIECI — WGRAJ PONOWNIE';
+      return;
+    }
+    if (lastUploadIssue === 'rejected') {
+      btn.disabled = false;
+      btn.classList.add('is-error');
+      btn.title = 'Atom odrzucił poprzedni payload (błąd JSON lub za duży program)';
+      if (label) label.textContent = 'ODRZUCONO — SPRÓBUJ PONOWNIE';
+      return;
+    }
+
+    btn.disabled = isSynced;
+    btn.classList.toggle('is-clean', isSynced);
+    btn.title = isSynced
+      ? 'Ten program jest trwale zapisany w Atomie'
+      : 'Są zmiany, których nie ma na flashu Atoma';
+    if (label) label.textContent = isSynced ? 'WGRANE' : 'WGRAJ DO ROBOTA';
   }
 
   workspace.addChangeListener(function (event) {
-    if (!event || uploadBusy) return;
+    if (!event || isProgrammaticLoad) return;
     const type = event.type;
     if (type !== Blockly.Events.BLOCK_CREATE &&
         type !== Blockly.Events.BLOCK_DELETE &&
         type !== Blockly.Events.BLOCK_CHANGE &&
         type !== Blockly.Events.BLOCK_MOVE) return;
-    refreshUploadButton();
+    hasUnsavedSessionEdits = true;
+    if (lastUploadIssue !== null) lastUploadIssue = null;
+    if (pendingLocalDraft) {
+      pendingLocalDraft = null;
+      const banner = document.getElementById('draftBanner');
+      if (banner && !banner.hidden) {
+        banner.hidden = true;
+        Blockly.svgResize(workspace);
+      }
+    }
+    scheduleDraftSave();
+    if (!uploadBusy) refreshUploadButton();
   });
+
+  function humanSaveError(code) {
+    switch (code) {
+      case 'no_space': return 'brak wolnego miejsca na LittleFS';
+      case 'nvs_no_space': return 'brak miejsca w pamięci NVS';
+      case 'littlefs_unavailable_too_big_for_nvs': return 'brak LittleFS, a program przekracza limit NVS';
+      case 'littlefs_and_nvs_unavailable': return 'brak dostępu do LittleFS i NVS';
+      case 'tmp_open_failed': return 'nie udało się utworzyć pliku tymczasowego';
+      case 'tmp_write_incomplete': return 'niepełny zapis pliku tymczasowego';
+      case 'tmp_verify_size':
+      case 'tmp_verify_hash': return 'błąd weryfikacji zapisanego pliku';
+      case 'rename_failed': return 'nie udało się podmienić pliku /program.json';
+      case 'final_stat_failed': return 'nie udało się zweryfikować pliku /program.json';
+      default: return code || 'nieznany błąd zapisu';
+    }
+  }
 
   window.uploadToRobot = async function () {
     const payload = generateRobotPayload();
     const body = JSON.stringify(payload);
+    const byteLen = utf8ByteLength(body);
+    const sentHash = fnv1aHex(body);
     const btn = document.getElementById('uploadBtn');
     const label = document.getElementById('uploadBtnText');
     const icon = document.getElementById('uploadIcon');
+
+    saveDraftNow();
+
+    if (byteLen > MAX_PROGRAM_BYTES) {
+      lastUploadIssue = 'rejected';
+      refreshUploadButton();
+      showToast(
+        'Za duży program — nie wgrano!',
+        'Program ma ' + byteLen + ' B (limit ' + MAX_PROGRAM_BYTES + ' B). Usuń część klocków i spróbuj ponownie.',
+        { type: 'error', persistent: true }
+      );
+      return;
+    }
+
     uploadBusy = true;
     if (btn) {
       btn.disabled = true;
-      btn.classList.remove('is-clean');
+      btn.classList.remove('is-clean', 'is-error', 'is-ram-only');
     }
     if (label) label.textContent = 'WGRYWANIE...';
     if (icon) icon.classList.add('spin');
 
     try {
-      const res = await robotFetch('/api/upload', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: body
-      });
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      rememberUploadedProgram();
-      showToast('Program wgrany do Atoma', 'Wysłano ' + body.length + ' B');
-      pollStatus();
+      const res = await robotPostUpload(body);
+      let data = null;
+      try {
+        data = await res.json();
+      } catch (e) {
+        data = null;
+      }
+
+      if (res.ok && data && data.ok === true && data.saved === true) {
+        savedAtomHash = data.hash || sentHash;
+        lastKnownAtomProgSaved = true;
+        lastKnownAtomSavedHash = savedAtomHash;
+        lastKnownAtomRamHash = savedAtomHash;
+        lastUploadIssue = null;
+        hasUnsavedSessionEdits = false;
+        saveDraftNow(savedAtomHash);
+        const freeKb = typeof data.fsFree === 'number'
+          ? ' · wolne ' + Math.round(data.fsFree / 1024) + ' KB'
+          : '';
+        showToast('Zapisano trwale w Atomie', 'Zapisano ' + byteLen + ' B w pamięci flash' + freeKb + '.', { type: 'success' });
+        pollStatus();
+      } else if ((data && data.runningInRam === true && data.saved !== true) ||
+                 res.status === 507 ||
+                 res.status >= 500 ||
+                 (res.ok && (!data || data.saved !== true))) {
+        lastUploadIssue = 'ram_only';
+        lastKnownAtomProgSaved = false;
+        saveDraftNow();
+        showToast(
+          'UWAGA: Działa w RAM, ale NIE zapisano w pamięci trwałej!',
+          'Po wyłączeniu zasilania zmiany znikną! Błąd flash: ' + humanSaveError(data && data.error) + '. Kliknij „TYLKO W RAM — ZAPISZ PONOWNIE”.',
+          { type: 'error', persistent: true }
+        );
+        pollStatus();
+      } else {
+        lastUploadIssue = 'rejected';
+        if (res.status === 413 || (data && data.error === 'too_big')) {
+          showToast(
+            'Za duży program — Atom odrzucił zapis!',
+            'Program ma ' + byteLen + ' B (limit ' + MAX_PROGRAM_BYTES + ' B). Poprzedni program na Atomie działa dalej.',
+            { type: 'error', persistent: true }
+          );
+        } else {
+          const code = (data && data.error) || ('HTTP ' + res.status);
+          showToast(
+            'Atom odrzucił program!',
+            'Błąd danych (' + code + '). Poprzedni program na Atomie działa bez zmian.',
+            { type: 'error', persistent: true }
+          );
+        }
+      }
     } catch (err) {
-      console.info('[Atom Studio] Symulacja uploadu:', payload);
-      showToast('Program przygotowany', 'Brak sieci Atoma — dołącz Wi-Fi Atom-Studio. To tylko symulacja, ' + body.length + ' B');
+      lastUploadIssue = 'offline';
+      saveDraftNow();
+      const reason = err && err.kind === 'timeout'
+        ? 'przekroczono czas odpowiedzi Atoma'
+        : 'brak połączenia z Atomem';
+      showToast(
+        'Brak połączenia z Atomem — NIE wgrano!',
+        'Powód: ' + reason + '. Twoje zmiany (' + byteLen + ' B) zostały zachowane lokalnie w przeglądarce.',
+        { type: 'error', persistent: true }
+      );
     } finally {
       uploadBusy = false;
       if (icon) icon.classList.remove('spin');
@@ -2651,21 +3226,105 @@
     }
   };
 
-  function robotFetch(path, options) {
+  function isAtomOrigin() {
+    return location.protocol === 'http:' &&
+      !!location.hostname &&
+      location.hostname !== '127.0.0.1' &&
+      location.hostname !== 'localhost';
+  }
+
+  let activeRobotHost = isAtomOrigin() ? '' : null;
+  let lastKnownAtomIp = null;
+  let isPadConnected = false;
+
+  function candidateRobotHosts() {
     const hosts = [];
-    if (location.protocol === 'http:' && location.hostname !== '127.0.0.1' && location.hostname !== 'localhost') {
-      hosts.push('');
-    }
-    ROBOT_HOSTS.forEach(function (host) {
+    const sameOriginUsed = isAtomOrigin();
+    function pushUnique(host) {
+      if (host == null) return;
+      if (sameOriginUsed && host !== '' && host === location.origin) return;
       if (hosts.indexOf(host) === -1) hosts.push(host);
-    });
-    const attempts = hosts.map(function (host) {
-      const controller = new AbortController();
-      const timer = setTimeout(function () { controller.abort(); }, 2500);
-      return fetch(host + path, Object.assign({}, options || {}, { signal: controller.signal }))
-        .finally(function () { clearTimeout(timer); });
-    });
-    return Promise.any(attempts);
+    }
+    if (activeRobotHost !== null) pushUnique(activeRobotHost);
+    if (sameOriginUsed) pushUnique('');
+    if (lastKnownAtomIp) pushUnique('http://' + lastKnownAtomIp);
+    ROBOT_HOSTS.forEach(pushUnique);
+    return hosts;
+  }
+
+  async function fetchWithTimeout(url, options, timeoutMs) {
+    const controller = new AbortController();
+    const timer = setTimeout(function () { controller.abort(); }, timeoutMs);
+    try {
+      return await fetch(url, Object.assign({}, options || {}, { signal: controller.signal }));
+    } catch (err) {
+      if (err && err.name === 'AbortError') {
+        const timeoutErr = new Error('Timeout ' + url);
+        timeoutErr.kind = 'timeout';
+        throw timeoutErr;
+      }
+      const netErr = new Error('Offline ' + url);
+      netErr.kind = 'offline';
+      netErr.cause = err;
+      throw netErr;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async function robotGet(path) {
+    const hosts = candidateRobotHosts();
+    let lastErr = null;
+    for (let i = 0; i < hosts.length; i++) {
+      const host = hosts[i];
+      const timeoutMs = i === 0 ? (isPadConnected ? 4500 : 3000) : 2500;
+      try {
+        const res = await fetchWithTimeout(host + path, { cache: 'no-store' }, timeoutMs);
+        if (res.ok) {
+          activeRobotHost = host;
+          return res;
+        }
+        lastErr = new Error('HTTP ' + res.status);
+        lastErr.kind = 'http';
+      } catch (err) {
+        lastErr = err;
+      }
+    }
+    if (!isAtomOrigin()) activeRobotHost = null;
+    throw lastErr || new Error('Offline');
+  }
+
+  async function robotPostUpload(body) {
+    if (activeRobotHost === null) {
+      await robotGet('/api/status');
+    }
+    const postHost = activeRobotHost;
+    const timeoutMs = isPadConnected ? 9000 : 7000;
+    try {
+      return await fetchWithTimeout(postHost + '/api/upload', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: body
+      }, timeoutMs);
+    } catch (err) {
+      // Po timeoutcie Atom mógł już zacząć przetwarzanie — nigdy nie powielaj POST!
+      if (err && err.kind === 'timeout') throw err;
+      if (postHost !== '') {
+        try {
+          await robotGet('/api/status');
+          if (activeRobotHost !== null && activeRobotHost !== postHost) {
+            return await fetchWithTimeout(activeRobotHost + '/api/upload', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: body
+            }, timeoutMs);
+          }
+        } catch (probeErr) {
+          /* Atom niedostępny */
+        }
+      }
+      throw err;
+    }
   }
 
   function setDot(id, kind) {
@@ -2718,19 +3377,57 @@
         text += ' · bateria niska!';
       }
     }
+    if (data.progSaved === false && data.savedBytes > 0) {
+      text += ' · tylko RAM!';
+    }
     return text;
   }
 
   function setHud(data) {
+    const chipLink = document.getElementById('chipLink');
     const link = document.getElementById('linkLabel');
     const pad = document.getElementById('padLabel');
     if (!data) {
+      isPadConnected = false;
       setDot('linkDot', 'off');
       setDot('padDot', 'off');
       if (link) link.textContent = 'Atom: poza siecią';
       if (pad) pad.textContent = 'pad: —';
       return;
     }
+    isPadConnected = !!data.pad;
+    if (data.ip) lastKnownAtomIp = data.ip;
+
+    if (typeof data.progSaved === 'boolean') {
+      lastKnownAtomProgSaved = data.progSaved;
+      lastKnownAtomSavedHash = data.savedHash || null;
+      lastKnownAtomRamHash = data.progHash || null;
+      if (workspaceInitialized) {
+        if (data.progSaved && data.savedHash) {
+          savedAtomHash = data.savedHash;
+          if (lastUploadIssue === 'ram_only' && currentProgramHash() === data.savedHash) {
+            lastUploadIssue = null;
+          }
+        } else if (!data.progSaved && data.savedBytes > 0 && data.progHash && data.progHash !== data.savedHash) {
+          savedAtomHash = data.savedHash || null;
+          if (currentProgramHash() === data.progHash) {
+            lastUploadIssue = 'ram_only';
+          }
+        } else if (!data.progSaved && data.savedBytes === 0) {
+          savedAtomHash = null;
+        }
+        refreshUploadButton();
+      }
+    }
+
+    if (chipLink) {
+      let tip = 'Atom w sieci. Napięcie baterii i szacowany procent ogniwa 3,7 V (puste około 3,3 V, pełne 4,2 V).';
+      if (typeof data.fsFree === 'number') {
+        tip += ' Pamięć programu (LittleFS): ' + Math.round(data.fsFree / 1024) + ' KB wolne.';
+      }
+      chipLink.title = tip;
+    }
+
     setDot('linkDot', '');
     if (link) link.textContent = atomStatusText(data);
     if (data.pad) {
@@ -2746,11 +3443,12 @@
 
   async function pollStatus() {
     try {
-      const res = await robotFetch('/api/status');
-      if (!res.ok) throw new Error('status');
+      const res = await robotGet('/api/status');
       setHud(await res.json());
+      return true;
     } catch (err) {
       setHud(null);
+      return false;
     }
   }
 
@@ -2975,48 +3673,76 @@
     Blockly.svgResize(workspace);
   }
 
-  async function robotFetchFirstOk(path) {
-    const hosts = [];
-    if (location.protocol === 'http:' && location.hostname !== '127.0.0.1' && location.hostname !== 'localhost') {
-      hosts.push('');
-    }
-    ROBOT_HOSTS.forEach(function (host) {
-      if (hosts.indexOf(host) === -1) hosts.push(host);
-    });
-    for (let i = 0; i < hosts.length; i++) {
-      const controller = new AbortController();
-      const timer = setTimeout(function () { controller.abort(); }, 2500);
-      try {
-        const res = await fetch(hosts[i] + path, { signal: controller.signal });
-        if (res.ok) return res;
-      } catch (err) {
-        // Kolejny adres.
-      } finally {
-        clearTimeout(timer);
-      }
-    }
-    throw new Error(path);
-  }
-
-  async function loadWorkspaceFromAtom() {
+  async function loadWorkspaceFromAtom(online) {
+    const existingDraft = readDraft(DRAFT_KEY);
+    isProgrammaticLoad = true;
     try {
-      const res = await robotFetchFirstOk('/api/program');
+      if (online === false) throw new Error('offline');
+      const res = await robotGet('/api/program');
       const payload = await res.json();
       if (!payload || !Array.isArray(payload.loops)) throw new Error('program');
-      buildWorkspaceFromProgram(payload);
-      rememberUploadedProgram();
+      const atomBody = JSON.stringify(payload);
+      const atomHash = fnv1aHex(atomBody);
+      const persistedHash = lastKnownAtomProgSaved === false
+        ? (lastKnownAtomSavedHash || null)
+        : (lastKnownAtomSavedHash || atomHash);
+      savedAtomHash = persistedHash;
+
+      if (lastKnownAtomProgSaved === false && lastKnownAtomSavedHash && atomHash === lastKnownAtomRamHash) {
+        lastUploadIssue = 'ram_only';
+      }
+
+      if (existingDraft && existingDraft.hash === atomHash && existingDraft.xml) {
+        loadWorkspaceFromDraft(existingDraft);
+        saveDraftNow(persistedHash);
+      } else if (existingDraft && existingDraft.hash !== atomHash && existingDraft.lastSyncedHash !== existingDraft.hash) {
+        writeDraftKey(CONFLICT_BACKUP_KEY, existingDraft);
+        buildWorkspaceFromProgram(payload);
+        showDraftBanner(existingDraft);
+      } else {
+        buildWorkspaceFromProgram(payload);
+        saveDraftNow(persistedHash);
+      }
+      hasUnsavedSessionEdits = false;
+      refreshUploadButton();
     } catch (err) {
-      console.info('[Atom Studio] Nie ma programu na Atomie, zostaje przykładowy.', err);
-      loadStarterProgram();
-      uploadedProgram = null;
+      if (existingDraft && loadWorkspaceFromDraft(existingDraft)) {
+        savedAtomHash = null;
+        hasUnsavedSessionEdits = false;
+        refreshUploadButton();
+        showToast('Atom poza siecią', 'Wczytano ostatnią kopię roboczą z przeglądarki.', { type: 'warn' });
+      } else {
+        console.info('[Atom Studio] Brak połączenia z Atomem, zostaje przykładowy program.', err);
+        loadStarterProgram();
+        savedAtomHash = null;
+        hasUnsavedSessionEdits = false;
+        refreshUploadButton();
+      }
+    } finally {
+      isProgrammaticLoad = false;
+      workspaceInitialized = true;
       refreshUploadButton();
     }
   }
 
-  loadWorkspaceFromAtom();
+  window.addEventListener('pagehide', function () {
+    if (!isProgrammaticLoad && !pendingLocalDraft) saveDraftNow();
+  });
 
-  pollStatus();
-  setInterval(pollStatus, 2000);
+  window.addEventListener('beforeunload', function (event) {
+    if (!isProgrammaticLoad && !pendingLocalDraft) saveDraftNow();
+    const dirty = hasUnsavedSessionEdits && (savedAtomHash == null || currentProgramHash() !== savedAtomHash);
+    if (dirty || lastUploadIssue === 'ram_only') {
+      event.preventDefault();
+      event.returnValue = '';
+    }
+  });
+
+  (async function initApp() {
+    const online = await pollStatus();
+    await loadWorkspaceFromAtom(online);
+    setInterval(pollStatus, 2000);
+  })();
 
   window.addEventListener('resize', function () {
     Blockly.svgResize(workspace);
