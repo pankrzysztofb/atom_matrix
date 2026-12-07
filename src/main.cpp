@@ -11,8 +11,10 @@
 #include <math.h>
 #include <SparkFun_BMI270_Arduino_Library.h>
 #include "esp_coexist.h"
+#include "esp_system.h"
 #include "esp_wifi.h"
 #include <freertos/semphr.h>
+#include <stdarg.h>
 
 #if __has_include("wifi_secrets.h")
 #include "wifi_secrets.h"
@@ -124,14 +126,28 @@ int sentServo[4] = {-999, -999, -999, -999};
 int loggedServo[4] = {-999, -999, -999, -999};
 int sentMotor[2] = {-999, -999};
 
-// Ostatnie zdarzenia sesji. Po resecie (wtyczka USB) lecą na Serial,
-// a na żywo są pod http://atom.local/api/log
-static const int LOG_LINES = 120;
-static const int LOG_LEN = 80;
-static char logRing[LOG_LINES][LOG_LEN];
-static int logNext = 0;
-static int logFilled = 0;
-static bool logDirty = false;
+// Dwa oddzielne pierścienie logów:
+// - sysRing: zdarzenia krytyczne i systemowe (zapisywane atomowo do /session.log)
+// - teleRing: wysokoczęstotliwościowa telemetria wejść/wyjść (tylko w RAM)
+static const int SYS_LOG_LINES = 80;
+static const int SYS_LOG_LEN = 96;
+static char sysRing[SYS_LOG_LINES][SYS_LOG_LEN];
+static int sysNext = 0;
+static int sysFilled = 0;
+static bool sysLogDirty = false;
+static unsigned long sysDirtySince = 0;
+
+static const int TELE_LOG_LINES = 60;
+static const int TELE_LOG_LEN = 64;
+static char teleRing[TELE_LOG_LINES][TELE_LOG_LEN];
+static int teleNext = 0;
+static int teleFilled = 0;
+
+static uint32_t bootCount = 0;
+static unsigned long lastMotionActivityMs = 0;
+static size_t cachedNvsFree = 0;
+static size_t cachedFsFree = 0;
+static unsigned long lastSaveLogFailMs = 0;
 
 static const char *BTN_NAMES[] = {
     "A", "B", "X", "Y", "L1", "R1", "L2", "R2", "UP", "DOWN", "LEFT", "RIGHT"
@@ -168,68 +184,156 @@ unsigned long btnChangeAt[BTN_COUNT];
 uint16_t btnGlitchN[BTN_COUNT];
 unsigned long btnGlitchLogAt[BTN_COUNT];
 
+void noteSys(const char *msg, bool flushNow = false);
+void noteSysf(bool flushNow, const char *fmt, ...);
+void noteTele(const char *msg, bool toSerial);
 void note(const char *msg);
 void saveLog();
 
-void noteToRing(const char *msg, bool toSerial) {
-    snprintf(logRing[logNext], LOG_LEN, "%lu %s", millis(), msg);
-    if (toSerial) Serial.println(logRing[logNext]);
-    logNext = (logNext + 1) % LOG_LINES;
-    if (logFilled < LOG_LINES) logFilled++;
-    logDirty = true;
+const char *resetReasonName(esp_reset_reason_t r) {
+    switch (r) {
+        case ESP_RST_POWERON: return "POWERON";
+        case ESP_RST_EXT: return "EXT";
+        case ESP_RST_SW: return "SW";
+        case ESP_RST_PANIC: return "PANIC";
+        case ESP_RST_INT_WDT: return "INT_WDT";
+        case ESP_RST_TASK_WDT: return "TASK_WDT";
+        case ESP_RST_WDT: return "WDT";
+        case ESP_RST_DEEPSLEEP: return "DEEPSLEEP";
+        case ESP_RST_BROWNOUT: return "BROWNOUT";
+        case ESP_RST_SDIO: return "SDIO";
+        default: return "UNKNOWN";
+    }
+}
+
+size_t getFsFreeBytes() {
+    if (!editorOk) return 0;
+    size_t total = LittleFS.totalBytes();
+    size_t used = LittleFS.usedBytes();
+    return total > used ? (total - used) : 0;
+}
+
+void noteSys(const char *msg, bool flushNow) {
+    snprintf(sysRing[sysNext], SYS_LOG_LEN, "#%lu %lu %s",
+             (unsigned long)bootCount, millis(), msg ? msg : "");
+    // Przy padzie zero UART — USB-Serial + monitor z Maca potrafią zjeść timing BT.
+    if (!padSnap.connected) Serial.println(sysRing[sysNext]);
+    sysNext = (sysNext + 1) % SYS_LOG_LINES;
+    if (sysFilled < SYS_LOG_LINES) sysFilled++;
+    if (!sysLogDirty) {
+        sysLogDirty = true;
+        sysDirtySince = millis();
+    }
+    if (flushNow) saveLog();
+}
+
+void noteSysf(bool flushNow, const char *fmt, ...) {
+    char buf[SYS_LOG_LEN];
+    va_list args;
+    va_start(args, fmt);
+    vsnprintf(buf, sizeof(buf), fmt, args);
+    va_end(args);
+    noteSys(buf, flushNow);
+}
+
+void noteTele(const char *msg, bool toSerial) {
+    snprintf(teleRing[teleNext], TELE_LOG_LEN, "#%lu %lu %s",
+             (unsigned long)bootCount, millis(), msg ? msg : "");
+    if (toSerial) Serial.println(teleRing[teleNext]);
+    teleNext = (teleNext + 1) % TELE_LOG_LINES;
+    if (teleFilled < TELE_LOG_LINES) teleFilled++;
 }
 
 void note(const char *msg) {
-    // Przy padzie zero UART — USB-Serial + monitor z Maca potrafią zjeść timing BT
-    // (dziś na baterii bez USB śmigało; przy wpiętym USB były lagi).
-    noteToRing(msg, !padSnap.connected);
+    noteSys(msg, false);
 }
 
 void saveLog() {
-    if (!logDirty || !editorOk) return;
-    File file = LittleFS.open("/session.log", "w");
-    if (!file) return;
-    int start = (logFilled == LOG_LINES) ? logNext : 0;
-    for (int i = 0; i < logFilled; i++) file.println(logRing[(start + i) % LOG_LINES]);
+    if (!sysLogDirty || !editorOk) return;
+    File file = LittleFS.open("/session.log.tmp", "w");
+    if (!file) {
+        lastSaveLogFailMs = millis();
+        return;
+    }
+    int start = (sysFilled == SYS_LOG_LINES) ? sysNext : 0;
+    bool writeOk = true;
+    for (int i = 0; i < sysFilled; i++) {
+        if (file.println(sysRing[(start + i) % SYS_LOG_LINES]) == 0) {
+            writeOk = false;
+            break;
+        }
+    }
     file.close();
-    logDirty = false;
+    if (!writeOk) {
+        LittleFS.remove("/session.log.tmp");
+        lastSaveLogFailMs = millis();
+        return;
+    }
+    if (LittleFS.exists("/session.log")) LittleFS.remove("/session.log");
+    if (!LittleFS.rename("/session.log.tmp", "/session.log")) {
+        lastSaveLogFailMs = millis();
+        return;
+    }
+    sysLogDirty = false;
+    sysDirtySince = 0;
+    lastSaveLogFailMs = 0;
+    cachedFsFree = getFsFreeBytes();
 }
 
 void loadLog() {
     if (!editorOk) return;
+    if (!LittleFS.exists("/session.log") && LittleFS.exists("/session.log.tmp")) {
+        LittleFS.rename("/session.log.tmp", "/session.log");
+    }
     File file = LittleFS.open("/session.log", "r");
     if (!file) return;
     while (file.available()) {
         String line = file.readStringUntil('\n');
         line.trim();
-        if (!line.length()) continue;
-        strncpy(logRing[logNext], line.c_str(), LOG_LEN - 1);
-        logRing[logNext][LOG_LEN - 1] = '\0';
-        logNext = (logNext + 1) % LOG_LINES;
-        if (logFilled < LOG_LINES) logFilled++;
+        if (!line.length() || line.startsWith("===")) continue;
+        strncpy(sysRing[sysNext], line.c_str(), SYS_LOG_LEN - 1);
+        sysRing[sysNext][SYS_LOG_LEN - 1] = '\0';
+        sysNext = (sysNext + 1) % SYS_LOG_LINES;
+        if (sysFilled < SYS_LOG_LINES) sysFilled++;
     }
     file.close();
-    logDirty = false;
+    sysLogDirty = false;
+    sysDirtySince = 0;
 }
 
 void dumpLog() {
-    Serial.println("--- log sesji (ostatnie) ---");
-    const int show = logFilled < 40 ? logFilled : 40;
-    int start = (logFilled == LOG_LINES) ? logNext : 0;
-    start = (start + (logFilled - show) + LOG_LINES) % LOG_LINES;
-    for (int i = 0; i < show; i++) Serial.println(logRing[(start + i) % LOG_LINES]);
+    Serial.println("--- log systemowy (ostatnie) ---");
+    const int show = sysFilled < 40 ? sysFilled : 40;
+    int start = (sysFilled == SYS_LOG_LINES) ? sysNext : 0;
+    start = (start + (sysFilled - show) + SYS_LOG_LINES) % SYS_LOG_LINES;
+    for (int i = 0; i < show; i++) Serial.println(sysRing[(start + i) % SYS_LOG_LINES]);
     Serial.println("---");
 }
 
 String logText() {
     String body;
-    body.reserve((size_t)logFilled * (LOG_LEN + 1));
-    int start = (logFilled == LOG_LINES) ? logNext : 0;
-    for (int i = 0; i < logFilled; i++) {
-        body += logRing[(start + i) % LOG_LINES];
-        body += '\n';
+    body.reserve((size_t)sysFilled * (SYS_LOG_LEN + 1) +
+                 (size_t)teleFilled * (TELE_LOG_LEN + 1) + 96);
+    body += "=== SYSTEM (/session.log) ===\n";
+    if (!sysFilled) {
+        body += "(pusty)\n";
+    } else {
+        int start = (sysFilled == SYS_LOG_LINES) ? sysNext : 0;
+        for (int i = 0; i < sysFilled; i++) {
+            body += sysRing[(start + i) % SYS_LOG_LINES];
+            body += '\n';
+        }
     }
-    if (!body.length()) body = "(pusty)\n";
+    body += "=== TELEMETRIA (RAM) ===\n";
+    if (!teleFilled) {
+        body += "(brak)\n";
+    } else {
+        int start = (teleFilled == TELE_LOG_LINES) ? teleNext : 0;
+        for (int i = 0; i < teleFilled; i++) {
+            body += teleRing[(start + i) % TELE_LOG_LINES];
+            body += '\n';
+        }
+    }
     return body;
 }
 
@@ -415,6 +519,7 @@ void applyMotor(int channel, int speed) {
     if (sentMotor[idx] == speed) return;
     sentMotor[idx] = speed;
     writeMotion(0x20 + idx, (uint8_t)(int8_t)speed);
+    if (speed != 0) lastMotionActivityMs = millis();
 }
 
 void stopMotors() {
@@ -440,13 +545,17 @@ void applyServo(int channel, int angle) {
     // I2C od razu przy każdej zmianie kąta — bez żadnego throttle.
     sentServo[idx] = angle;
     writeMotion((uint8_t)idx, (uint8_t)angle);
-    if (loggedServo[idx] != angle) {
+    unsigned long now = millis();
+    lastMotionActivityMs = now;
+    static unsigned long lastServoLogMs[4] = {0, 0, 0, 0};
+    int delta = abs(angle - loggedServo[idx]);
+    if (loggedServo[idx] < 0 || delta >= 5 || (now - lastServoLogMs[idx] >= 40)) {
         loggedServo[idx] = angle;
+        lastServoLogMs[idx] = now;
         char line[32];
         snprintf(line, sizeof(line), "SERVO %d %d", channel, angle);
-        // Do ringa (/api/log) każda zmiana; Serial pomijamy — przy gałce 200 Hz
-        // println blokowałby pętlę i dawał „czasem lag”.
-        noteToRing(line, false);
+        // Wysokoczęstotliwościowa telemetria tylko do teleRing (RAM) — nigdy nie nadpisuje sysRing!
+        noteTele(line, false);
     }
 }
 
@@ -630,7 +739,10 @@ void drainBtNotes() {
         pendingCount++;
     }
     xSemaphoreGive(padLock);
-    for (int i = 0; i < pendingCount; i++) note(pending[i]);
+    for (int i = 0; i < pendingCount; i++) {
+        bool isPadOff = strncmp(pending[i], "PAD off", 7) == 0;
+        noteSys(pending[i], isPadOff);
+    }
 }
 
 void pollPadButtons() {
@@ -641,7 +753,7 @@ void pollPadButtons() {
             if (btnStable[i]) {
                 char line[40];
                 snprintf(line, sizeof(line), "BTN %s up", BTN_NAMES[i]);
-                note(line);
+                noteTele(line, true);
             }
             btnStable[i] = false;
             btnLastRaw[i] = false;
@@ -650,8 +762,10 @@ void pollPadButtons() {
         return;
     }
     for (int i = 0; i < BTN_COUNT; i++) {
+        if (btnStable[i]) lastMotionActivityMs = now;
         bool raw = padSnap.rawBtn[i];
         if (raw == btnLastRaw[i]) continue;
+        lastMotionActivityMs = now;
         unsigned long held = now - btnChangeAt[i];
         if (held > 0 && held < BTN_DEBOUNCE_MS) {
             btnGlitchN[i]++;
@@ -659,7 +773,7 @@ void pollPadButtons() {
                 char line[56];
                 snprintf(line, sizeof(line), "BTN %s glitch x%u %lums",
                          BTN_NAMES[i], (unsigned)btnGlitchN[i], held);
-                note(line);
+                noteTele(line, false);
                 btnGlitchN[i] = 0;
                 btnGlitchLogAt[i] = now;
             }
@@ -669,7 +783,7 @@ void pollPadButtons() {
         btnStable[i] = raw;
         char line[40];
         snprintf(line, sizeof(line), "BTN %s %s", BTN_NAMES[i], raw ? "down" : "up");
-        note(line);
+        noteTele(line, false);
     }
 }
 
@@ -775,38 +889,96 @@ void runProgram() {
     endFrame();
 }
 
-bool loadProgramText(const char *text) {
-    JsonDocument next;
-    DeserializationError err = deserializeJson(next, text);
-    if (err || !next["loops"].is<JsonArray>()) {
+bool parseProgramJson(const char *text, JsonDocument &outDoc, char *errOut = nullptr, size_t errOutLen = 0) {
+    DeserializationError err = deserializeJson(outDoc, text ? text : "");
+    if (err) {
+        if (errOut && errOutLen) {
+            strncpy(errOut, err.c_str(), errOutLen - 1);
+            errOut[errOutLen - 1] = '\0';
+        }
         Serial.printf("JSON odrzucony: %s\n", err.c_str());
         return false;
     }
+    if (!outDoc["loops"].is<JsonArray>()) {
+        if (errOut && errOutLen) {
+            strncpy(errOut, "no_loops", errOutLen - 1);
+            errOut[errOutLen - 1] = '\0';
+        }
+        Serial.println("JSON odrzucony: brak loops");
+        return false;
+    }
+    return true;
+}
+
+void activateProgram(const JsonDocument &next, const char *text) {
     program = next;
     memset(vars, 0, sizeof(vars));
     resetServoCache();
     stopMotors();
     // Szybki skan JSON — bez IMU I2C nie bije po radiu BT.
     programUsesImu = text && (strstr(text, "\"tilt\"") || strstr(text, "\"gyro\""));
+}
+
+bool loadProgramText(const char *text, char *errOut = nullptr, size_t errOutLen = 0) {
+    JsonDocument next;
+    if (!parseProgramJson(text, next, errOut, errOutLen)) return false;
+    activateProgram(next, text);
     return true;
 }
 
 void loadStoredOrDemo() {
-    prefs.begin("atom", true);
+    if (!prefs.begin("atom", true)) {
+        loadProgramText(DEMO_JSON);
+        noteSys("LOAD demo reason=nvs_open_err", false);
+        Serial.println("Program demo: blad otwarcia NVS");
+        return;
+    }
     String saved = prefs.getString("prog", "");
+    size_t freeEnt = prefs.freeEntries();
     prefs.end();
-    if (saved.length() > 0 && loadProgramText(saved.c_str())) {
+    cachedNvsFree = freeEnt;
+    if (saved.length() == 0) {
+        loadProgramText(DEMO_JSON);
+        noteSysf(false, "LOAD demo reason=nvs_empty nvs_free=%u", (unsigned)freeEnt);
+        Serial.println("Program demo: zielona kropka, przycisk Atoma -> czerwone serce");
+        return;
+    }
+    char errReason[40] = "";
+    if (loadProgramText(saved.c_str(), errReason, sizeof(errReason))) {
+        unsigned loopsCount = (unsigned)program["loops"].as<JsonArray>().size();
+        noteSysf(false, "LOAD saved len=%u loops=%u nvs_free=%u",
+                 (unsigned)saved.length(), loopsCount, (unsigned)freeEnt);
         Serial.printf("Program z pamieci, %u B\n%s\n", (unsigned)saved.length(), saved.c_str());
         return;
     }
     loadProgramText(DEMO_JSON);
-    Serial.println("Program demo: zielona kropka, przycisk Atoma -> czerwone serce");
+    noteSysf(false, "LOAD demo reason=corrupt len=%u err=%s",
+             (unsigned)saved.length(), errReason[0] ? errReason : "invalid");
+    Serial.println("Program demo (uszkodzony zapis NVS)");
 }
 
-void saveProgram(const String &body) {
-    prefs.begin("atom", false);
-    prefs.putString("prog", body);
+bool saveProgram(const String &body, size_t *outFree = nullptr, size_t *outWritten = nullptr) {
+    if (!prefs.begin("atom", false)) {
+        if (outFree) *outFree = cachedNvsFree;
+        if (outWritten) *outWritten = 0;
+        return false;
+    }
+    size_t written = prefs.putString("prog", body);
+    if (written != body.length()) {
+        String prev = prefs.getString("prog", "");
+        prefs.remove("prog");
+        written = prefs.putString("prog", body);
+        if (written != body.length() && prev.length() > 0) {
+            // Nie zostawiaj pustego NVS po nieudanym nadpisaniu zbyt dużym programem.
+            prefs.putString("prog", prev);
+        }
+    }
+    size_t freeEnt = prefs.freeEntries();
     prefs.end();
+    cachedNvsFree = freeEnt;
+    if (outFree) *outFree = freeEnt;
+    if (outWritten) *outWritten = written;
+    return body.length() > 0 && written == body.length();
 }
 
 bool powerHintUsbSwitchOff();
@@ -834,11 +1006,12 @@ void handleStatus() {
         uint8_t raw = (uint8_t)padSnap.battery;
         if (raw > 0) snprintf(padBat, sizeof(padBat), "%u", (unsigned)((raw - 1) * 100 / 254));
     }
-    char body[480];
+    char body[560];
     snprintf(body, sizeof(body),
              "{\"pad\":%s,\"model\":%s%s%s,\"padBattery\":%s,\"voltage\":%s,\"current\":%s,\"charging\":%s,"
              "\"switchHint\":%s,\"motion\":%s,\"imu\":%s,"
-             "\"tilt\":[%.1f,%.1f,%.1f],\"ssid\":\"Atom-Studio\",\"ip\":%s%s%s}",
+             "\"tilt\":[%.1f,%.1f,%.1f],\"ssid\":\"Atom-Studio\",\"ip\":%s%s%s,"
+             "\"boot\":%lu,\"nvsFree\":%u,\"fsFree\":%u}",
              padConnected() ? "true" : "false",
              model[0] ? "\"" : "",
              model[0] ? model : "null",
@@ -853,25 +1026,52 @@ void handleStatus() {
              tiltDeg[0], tiltDeg[1], tiltDeg[2],
              ip[0] ? "\"" : "",
              ip[0] ? ip : "null",
-             ip[0] ? "\"" : "");
+             ip[0] ? "\"" : "",
+             (unsigned long)bootCount,
+             (unsigned)cachedNvsFree,
+             (unsigned)cachedFsFree);
     sendJson(200, body);
 }
 
 void handleUpload() {
     if (!server.hasArg("plain")) {
+        noteSys("UPLOAD err=empty", true);
         sendJson(400, "{\"ok\":false,\"error\":\"empty\"}");
         return;
     }
     String body = server.arg("plain");
+    if (body.length() == 0) {
+        noteSys("UPLOAD err=empty", true);
+        sendJson(400, "{\"ok\":false,\"error\":\"empty\"}");
+        return;
+    }
     if (body.length() > 12000) {
+        noteSysf(true, "UPLOAD err=too_big len=%u", (unsigned)body.length());
         sendJson(413, "{\"ok\":false,\"error\":\"too_big\"}");
         return;
     }
-    if (!loadProgramText(body.c_str())) {
+    JsonDocument next;
+    char errReason[40] = "";
+    if (!parseProgramJson(body.c_str(), next, errReason, sizeof(errReason))) {
+        noteSysf(true, "UPLOAD err=bad_json len=%u reason=%s",
+                 (unsigned)body.length(), errReason[0] ? errReason : "invalid");
         sendJson(400, "{\"ok\":false,\"error\":\"json\"}");
         return;
     }
-    saveProgram(body);
+    unsigned loopsCount = (unsigned)next["loops"].as<JsonArray>().size();
+    size_t freeEnt = 0;
+    size_t written = 0;
+    if (!saveProgram(body, &freeEnt, &written)) {
+        noteSysf(false, "UPLOAD err=save_failed len=%u loops=%u",
+                 (unsigned)body.length(), loopsCount);
+        noteSysf(true, "SAVE_ERR len=%u written=%u nvs_free=%u",
+                 (unsigned)body.length(), (unsigned)written, (unsigned)freeEnt);
+        sendJson(507, "{\"ok\":false,\"error\":\"save_failed\"}");
+        return;
+    }
+    activateProgram(next, body.c_str());
+    noteSysf(false, "UPLOAD ok len=%u loops=%u", (unsigned)body.length(), loopsCount);
+    noteSysf(true, "SAVE_OK len=%u nvs_free=%u", (unsigned)body.length(), (unsigned)freeEnt);
     Serial.printf("Program wgrany, %u B\n", (unsigned)body.length());
     sendJson(200, "{\"ok\":true}");
 }
@@ -896,7 +1096,7 @@ void handleLog() {
 void handleBtForget() {
     forgetBtRequested = true;
     BP32.enableNewBluetoothConnections(true);
-    note("BT forget");
+    noteSys("BT forget", true);
     sendJson(200, "{\"ok\":true}");
 }
 
@@ -968,7 +1168,7 @@ void pollButton() {
     if (down) {
         if (downSince == 0) downSince = millis();
         if (!forgot && millis() - downSince > 2500) {
-            note("BT forget");
+            noteSys("BT forget", true);
             forgetBtRequested = true;
             forgot = true;
             matrixHoldUntil = millis() + 700;
@@ -1097,11 +1297,31 @@ void setup() {
     }
     BP32.enableNewBluetoothConnections(true);
 
+    size_t nvsFree = 0;
+    if (prefs.begin("atom", false)) {
+        bootCount = prefs.getUInt("boot", 0) + 1;
+        prefs.putUInt("boot", bootCount);
+        nvsFree = prefs.freeEntries();
+        prefs.end();
+    }
+    cachedNvsFree = nvsFree;
+
     editorOk = LittleFS.begin(false);
     Serial.println(editorOk ? "Edytor jest w pamieci Atoma" : "Brak edytora w pamieci Atoma");
     loadLog();
     dumpLog();
-    note("START");
+    esp_reset_reason_t rst = esp_reset_reason();
+    noteSysf(false, "BOOT #%lu rst=%s(%d) hw=%d/%d/%d",
+             (unsigned long)bootCount, resetReasonName(rst), (int)rst,
+             motionOk ? 1 : 0, inaOk ? 1 : 0, imuOk ? 1 : 0);
+    size_t fsTotal = editorOk ? LittleFS.totalBytes() : 0;
+    size_t fsFree = getFsFreeBytes();
+    cachedFsFree = fsFree;
+    noteSysf(false, "FS ok=%d free=%u/%u nvs_free=%u",
+             editorOk ? 1 : 0, (unsigned)fsFree, (unsigned)fsTotal, (unsigned)nvsFree);
+    if (!WIFI_NETWORK_COUNT) {
+        noteSysf(false, "WIFI ap %s", WiFi.softAPIP().toString().c_str());
+    }
 
     server.on("/api/status", HTTP_GET, handleStatus);
     server.on("/api/status", HTTP_OPTIONS, handleOptions);
@@ -1119,6 +1339,7 @@ void setup() {
     server.begin();
 
     loadStoredOrDemo();
+    saveLog();
     padLock = xSemaphoreCreateMutex();
     xTaskCreatePinnedToCore(btTask, "bt", 8192, nullptr, 5, nullptr, 1);
     Serial.println("Szukam pada 8BitDo (tryb S lub D, przycisk parowania 3 s)");
@@ -1224,11 +1445,31 @@ void loop() {
         lastVolt = now;
         readBattery();
     }
+    if (padSnap.connected) {
+        for (int k = 0; k < 4; k++) {
+            if (abs(padSnap.axis[k]) > 48) {
+                lastMotionActivityMs = now;
+                break;
+            }
+        }
+    }
+    bool saveBackoffOk = (lastSaveLogFailMs == 0) || (now - lastSaveLogFailMs >= 5000);
+    if (sysLogDirty && saveBackoffOk) {
+        if (!padSnap.connected) {
+            if (now - sysDirtySince >= 300) saveLog();
+        } else {
+            bool idleMotion = (now - lastMotionActivityMs >= 600);
+            bool pastConnect = (now - padConnectedAt >= 600);
+            bool safetyTimeout = (now - sysDirtySince >= 10000);
+            if ((pastConnect && idleMotion) || safetyTimeout) {
+                saveLog();
+            }
+        }
+    }
     if (now - lastLog >= 3000) {
         lastLog = now;
-        // Przy padzie nie zapisuj LittleFS — ring w RAM wystarczy do /api/log.
-        if (!padSnap.connected) saveLog();
-        // Serial przy padzie też pomijamy — UART potrafi przyciąć pętlę.
+        if (!padSnap.connected && saveBackoffOk) saveLog();
+        // Serial przy padzie pomijamy — UART potrafi przyciąć pętlę.
         if (padSnap.connected) return;
         bool saw = false;
         if (padLock && xSemaphoreTake(padLock, pdMS_TO_TICKS(8)) == pdTRUE) {

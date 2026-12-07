@@ -21,3 +21,9 @@ Thumbs.db
 *.pem
 credentials.json
 include/wifi_secrets.h
+
+# Tests / Python
+__pycache__/
+*.pyc
+.pytest_cache/
+tests/.venv/

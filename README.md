@@ -81,6 +81,30 @@ Aby dziecko mogło **samodzielnie programować serwa** bez konieczności pisania
 
 ---
 
+## 4. Logowanie diagnostyczne i lokalne testy integracyjne IDE
+
+### Diagnostyka (firmware + Web IDE)
+- **Firmware (`src/main.cpp`)** rozdziela zdarzenia krytyczne (`BOOT` z numerem uruchomienia i `esp_reset_reason()`, `FS`, `LOAD`, `UPLOAD`, `SAVE_OK`/`SAVE_ERR`, `WIFI`, `PAD on/off`, `BT forget`) zapisywane atomowo do `/session.log` od wysokoczęstotliwościowej telemetrii (`SERVO`, `BTN`) trzymanej wyłącznie w RAM. Dzięki temu ruch gałką pada nie nadpisuje historii błędów i wgrywań.
+- **Dziennik robota** dostępny jest na żywo pod `GET /api/log`.
+- **Web IDE (`web_editor/index.html`)** rejestruje zdarzenia po stronie przeglądarki w pierścieniu `window.__atomLog` (zmiany na płótnie, wygenerowany JSON, próby HTTP, błędy i zmiany statusu połączenia). Przycisk **Logi** na górnym pasku otwiera modal diagnostyczny łączący logi przeglądarki z `GET /api/log` oraz eksportem do pliku `.log`.
+
+### Lokalne testy integracyjne IDE (bez podłączonego Atoma)
+Katalog `tests/` (poza `web_editor/` / `data/`, aby nie powiększać obrazu LittleFS) zawiera lokalny mock HTTP Atoma oraz zestaw testów w prawdziwej przeglądarce headless (Chromium / Playwright).
+
+Uruchomienie całej paczki testów jedną komendą:
+```bash
+./tests/run_tests.sh
+```
+*(Wymagany Python z pakietem `playwright` i zainstalowaną przeglądarką Chromium; skrypt automatycznie wykrywa odpowiedni interpreter, np. `python3.11`.)*
+
+Aby uruchomić edytor lokalnie w przeglądarce z mockiem Atoma bez fizycznego sprzętu:
+```bash
+python3.11 tests/mock_atom_server.py --port 8765
+```
+Następnie otwórz `http://127.0.0.1:8765/`.
+
+---
+
 ## Licencja
 
 Firmware, edytor i dokumentacja tego repozytorium są na licencji MIT. Autor: Krzysztof Bury. Tekst: [LICENSE](LICENSE).

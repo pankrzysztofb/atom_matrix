@@ -598,34 +598,36 @@
       pointer-events: none !important;
     }
 
-    /* Modal / Toast */
-    .modal-backdrop {
-      display: none;
-      position: fixed;
-      inset: 0;
+    /* Dialog / Toast */
+    dialog:modal {
+      overscroll-behavior: contain;
+    }
+    dialog::backdrop {
+      overflow: hidden;
+      overscroll-behavior: contain;
       background: rgba(15, 23, 42, 0.35);
       backdrop-filter: blur(4px);
-      z-index: 50;
-      align-items: center;
-      justify-content: center;
-      padding: 16px;
     }
-    .modal-backdrop.open { display: flex; }
-    .modal {
+    dialog.atom-dialog {
       background: #ffffff;
       border: 1px solid var(--line);
       border-radius: 18px;
       max-width: 560px;
-      width: 100%;
+      width: calc(100% - 32px);
       padding: 18px;
+      margin: auto;
+      color: var(--ink);
       box-shadow: 0 20px 50px rgba(15, 23, 42, 0.16);
     }
-    .modal h3 {
+    dialog.atom-dialog.atom-diag-dialog {
+      max-width: 760px;
+    }
+    dialog.atom-dialog h3 {
       margin: 0;
       font-size: 15px;
       color: var(--ink);
     }
-    .modal p {
+    dialog.atom-dialog p {
       margin: 8px 0 0;
       font-size: 12px;
       color: var(--muted);
@@ -636,7 +638,7 @@
       align-items: center;
       gap: 8px;
     }
-    .modal pre {
+    dialog.atom-dialog pre {
       margin: 12px 0 0;
       background: #f8fafc;
       border: 1px solid var(--line);
@@ -646,9 +648,47 @@
       line-height: 1.45;
       color: #0f766e;
       overflow: auto;
-      max-height: 320px;
+      max-height: 360px;
+      white-space: pre-wrap;
+      word-break: break-word;
     }
-    .modal-actions { display: flex; justify-content: flex-end; margin-top: 12px; }
+    .diag-tabs {
+      display: flex;
+      gap: 6px;
+      margin-top: 12px;
+      flex-wrap: wrap;
+    }
+    .diag-tab {
+      border: 1px solid var(--line);
+      background: #f8fafc;
+      color: var(--ink-soft);
+      border-radius: 10px;
+      padding: 6px 11px;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .diag-tab.is-active {
+      background: #ecfeff;
+      border-color: #5eead4;
+      color: #0f766e;
+    }
+    .diag-meta {
+      margin-top: 8px;
+      font-size: 11.5px;
+      color: var(--muted);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .modal-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-top: 12px;
+    }
     .icon-btn {
       border: none;
       background: transparent;
@@ -682,6 +722,18 @@
     }
     #toast .toast-title { font-size: 13px; font-weight: 800; }
     #toast .toast-sub { font-size: 11px; font-weight: 600; color: #047857; margin-top: 2px; }
+    #toast.error {
+      background: #fef2f2;
+      color: #991b1b;
+      border-color: #fecaca;
+    }
+    #toast.error .toast-sub { color: #b91c1c; }
+    #toast.warn {
+      background: #fffbeb;
+      color: #92400e;
+      border-color: #fde68a;
+    }
+    #toast.warn .toast-sub { color: #b45309; }
   </style>
 </head>
 <body>
@@ -701,6 +753,10 @@
       </div>
     </div>
     <div class="hud-right">
+      <button type="button" id="diagBtn" class="btn btn-ghost" onclick="showDiagnostics()">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8"/><path d="M8 17h8"/></svg>
+        Logi
+      </button>
       <button type="button" class="btn btn-ghost" onclick="showGeneratedJson()">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/></svg>
         Podgląd JSON
@@ -784,19 +840,39 @@
     </category>
   </xml>
 
-  <div id="jsonModal" class="modal-backdrop" onclick="if(event.target===this)closeJsonModal()">
-    <div class="modal">
-      <div class="modal-top">
-        <h3>Program dla Atoma (JSON)</h3>
-        <button type="button" class="icon-btn" onclick="closeJsonModal()" aria-label="Zamknij">×</button>
-      </div>
-      <p>Zwarty payload wysyłany do parsera C++ na M5Atom Matrix.</p>
-      <pre id="jsonContent"></pre>
-      <div class="modal-actions">
-        <button type="button" class="btn btn-ghost" onclick="closeJsonModal()">Zamknij</button>
-      </div>
+  <dialog id="jsonModal" class="atom-dialog" closedby="any" aria-labelledby="jsonModalTitle">
+    <div class="modal-top">
+      <h3 id="jsonModalTitle">Program dla Atoma (JSON)</h3>
+      <button type="button" class="icon-btn" onclick="closeJsonModal()" aria-label="Zamknij">×</button>
     </div>
-  </div>
+    <p>Zwarty payload wysyłany do parsera C++ na M5Atom Matrix.</p>
+    <pre id="jsonContent"></pre>
+    <div class="modal-actions">
+      <button type="button" class="btn btn-ghost" onclick="closeJsonModal()" autofocus>Zamknij</button>
+    </div>
+  </dialog>
+
+  <dialog id="diagModal" class="atom-dialog atom-diag-dialog" closedby="any" aria-labelledby="diagModalTitle">
+    <div class="modal-top">
+      <h3 id="diagModalTitle">Logi diagnostyczne (IDE + Atom)</h3>
+      <button type="button" class="icon-btn" onclick="closeDiagModal()" aria-label="Zamknij">×</button>
+    </div>
+    <p>Zdarzenia edytora w przeglądarce oraz dziennik z pamięci Atoma (<code>GET /api/log</code>).</p>
+    <div class="diag-tabs" role="tablist" aria-label="Źródło logów">
+      <button type="button" role="tab" aria-selected="true" class="diag-tab is-active" data-diag-tab="all" onclick="setDiagTab('all')">Wszystko</button>
+      <button type="button" role="tab" aria-selected="false" class="diag-tab" data-diag-tab="browser" onclick="setDiagTab('browser')">Przeglądarka</button>
+      <button type="button" role="tab" aria-selected="false" class="diag-tab" data-diag-tab="atom" onclick="setDiagTab('atom')">Atom (/api/log)</button>
+    </div>
+    <div class="diag-meta" id="diagMeta"></div>
+    <pre id="diagContent"></pre>
+    <div class="modal-actions">
+      <button type="button" id="diagRefreshBtn" class="btn btn-ghost" onclick="refreshAtomLog()">Odśwież</button>
+      <button type="button" id="diagCopyBtn" class="btn btn-ghost" onclick="copyDiagReport()">Kopiuj</button>
+      <button type="button" id="diagDownloadBtn" class="btn btn-ghost" onclick="downloadDiagReport()">Pobierz .log</button>
+      <button type="button" id="diagClearBtn" class="btn btn-ghost" onclick="clearBrowserLogs()">Wyczyść</button>
+      <button type="button" class="btn btn-ghost" onclick="closeDiagModal()" autofocus>Zamknij</button>
+    </div>
+  </dialog>
 
   <div id="toast">
     <div class="toast-title" id="toastTitle">Program wgrany</div>
@@ -848,6 +924,150 @@
   };
 
   const ROBOT_HOSTS = ['http://atom.local', 'http://192.168.4.1'];
+
+  // =========================================================================
+  // Logi diagnostyczne w przeglądarce (window.__atomLog)
+  // =========================================================================
+  const MAX_ATOM_LOG = 200;
+  const logEntries = [];
+  let logSeq = 0;
+  let atomLogCache = '';
+  let atomLogStatus = 'nie pobrano';
+  let activeDiagTab = 'all';
+  let currentOnlineState = null;
+  let currentPadState = null;
+  let currentStatusData = null;
+  const logStats = { statusPolls: 0, uploads: 0, errors: 0 };
+
+  function cloneLogDetail(detail) {
+    if (detail == null) return null;
+    try {
+      return JSON.parse(JSON.stringify(detail));
+    } catch (e) {
+      return String(detail);
+    }
+  }
+
+  function safeCurrentPayload() {
+    if (!mainWorkspace) return null;
+    try {
+      return generateRobotPayload();
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function renderDiagModal() {
+    const meta = document.getElementById('diagMeta');
+    const pre = document.getElementById('diagContent');
+    if (meta) {
+      const stateLabel = currentOnlineState === true ? 'online' : (currentOnlineState === false ? 'offline' : 'nieznany');
+      meta.textContent = 'Atom: ' + stateLabel +
+        ' · wpisy IDE: ' + logEntries.length +
+        ' · /api/log: ' + atomLogStatus;
+    }
+    if (pre) {
+      pre.textContent = atomLogApi.formatText(activeDiagTab);
+    }
+    document.querySelectorAll('[data-diag-tab]').forEach(function (btn) {
+      const on = btn.getAttribute('data-diag-tab') === activeDiagTab;
+      btn.classList.toggle('is-active', on);
+      btn.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+  }
+
+  function renderDiagModalIfOpen() {
+    const dlg = document.getElementById('diagModal');
+    if (dlg && dlg.open) renderDiagModal();
+  }
+
+  const atomLogApi = {
+    push: function (level, cat, event, detail) {
+      const entry = {
+        seq: ++logSeq,
+        ts: new Date().toISOString(),
+        t: Math.round(typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()),
+        level: level || 'info',
+        cat: cat || 'app',
+        event: event || 'event',
+        detail: cloneLogDetail(detail)
+      };
+      logEntries.push(entry);
+      if (logEntries.length > MAX_ATOM_LOG) {
+        logEntries.splice(0, logEntries.length - MAX_ATOM_LOG);
+      }
+      if (entry.level === 'error') logStats.errors++;
+      renderDiagModalIfOpen();
+      return entry;
+    },
+    entries: function () {
+      return logEntries.map(function (item) {
+        return Object.assign({}, item, { detail: cloneLogDetail(item.detail) });
+      });
+    },
+    clear: function () {
+      logEntries.length = 0;
+      renderDiagModalIfOpen();
+    },
+    getAtomLog: function () {
+      return atomLogCache;
+    },
+    setAtomLog: function (text, statusLabel) {
+      atomLogCache = text == null ? '' : String(text);
+      if (statusLabel) atomLogStatus = statusLabel;
+      renderDiagModalIfOpen();
+    },
+    stats: logStats,
+    exportData: function () {
+      return {
+        exportedAt: new Date().toISOString(),
+        href: location.href,
+        online: currentOnlineState,
+        pad: currentPadState,
+        status: currentStatusData,
+        stats: Object.assign({}, logStats),
+        atomLogStatus: atomLogStatus,
+        program: safeCurrentPayload(),
+        browserEntries: atomLogApi.entries(),
+        atomLog: atomLogCache
+      };
+    },
+    formatText: function (filter) {
+      const mode = filter || 'all';
+      const lines = [];
+      lines.push('Atom Studio — raport diagnostyczny');
+      lines.push('Czas: ' + new Date().toISOString() + ' | URL: ' + location.href);
+      lines.push('Atom: ' + (currentOnlineState === true ? 'online' : (currentOnlineState === false ? 'offline' : 'nieznany')) +
+        ' | wpisy IDE: ' + logEntries.length +
+        ' | status polls: ' + logStats.statusPolls +
+        ' | uploady: ' + logStats.uploads +
+        ' | błędy: ' + logStats.errors);
+      if (mode !== 'atom') {
+        const payload = safeCurrentPayload();
+        lines.push('');
+        lines.push('=== BIEŻĄCY PROGRAM (JSON) ===');
+        lines.push(payload ? JSON.stringify(payload) : '(niedostępny)');
+        lines.push('');
+        lines.push('=== LOGI PRZEGLĄDARKI (' + logEntries.length + ') ===');
+        if (!logEntries.length) {
+          lines.push('(brak wpisów)');
+        } else {
+          logEntries.forEach(function (e) {
+            const detailStr = e.detail == null ? '' : ' ' + JSON.stringify(e.detail);
+            lines.push('#' + e.seq + ' ' + e.ts + ' [' + e.level + '] ' + e.cat + '.' + e.event + detailStr);
+          });
+        }
+      }
+      if (mode !== 'browser') {
+        lines.push('');
+        lines.push('=== LOG ATOMA (GET /api/log: ' + atomLogStatus + ') ===');
+        lines.push(atomLogCache ? atomLogCache.trimEnd() : '(brak danych z Atoma)');
+      }
+      return lines.join('\n');
+    }
+  };
+  window.__atomLog = atomLogApi;
+  atomLogApi.push('info', 'boot', 'init', { href: location.href, protocol: location.protocol });
 
   // Kolory takie jak na diodach Atoma. ink = ciemniejszy odcień, czytelny na białej pastylce.
   const MATRIX_COLORS = [
@@ -2557,30 +2777,136 @@
 
 
   // =========================================================================
-  // UI: JSON / Upload / Toast
+  // UI: JSON / Diagnostyka / Upload / Toast
   // =========================================================================
-  function showToast(title, sub) {
+  function showToast(title, sub, kind) {
     const toast = document.getElementById('toast');
     document.getElementById('toastTitle').textContent = title;
     document.getElementById('toastSub').textContent = sub || '';
+    toast.classList.remove('error', 'warn');
+    if (kind === 'error' || kind === 'warn') toast.classList.add(kind);
     toast.classList.add('show');
     clearTimeout(showToast._t);
     showToast._t = setTimeout(function () {
       toast.classList.remove('show');
-    }, 3200);
+    }, kind === 'error' ? 5000 : 3200);
+  }
+
+  function openModalDialog(dlg) {
+    if (!dlg) return;
+    if (typeof dlg.showModal === 'function') {
+      if (!dlg.open) dlg.showModal();
+    } else {
+      dlg.setAttribute('open', '');
+    }
+  }
+
+  function closeModalDialog(dlg) {
+    if (!dlg) return;
+    if (typeof dlg.close === 'function') {
+      if (dlg.open) dlg.close();
+    } else {
+      dlg.removeAttribute('open');
+    }
   }
 
   function closeJsonModal() {
-    document.getElementById('jsonModal').classList.remove('open');
+    closeModalDialog(document.getElementById('jsonModal'));
   }
 
   window.showGeneratedJson = function () {
     const payload = generateRobotPayload();
     document.getElementById('jsonContent').textContent = JSON.stringify(payload, null, 2);
-    document.getElementById('jsonModal').classList.add('open');
+    openModalDialog(document.getElementById('jsonModal'));
   };
 
   window.closeJsonModal = closeJsonModal;
+
+  window.setDiagTab = function (tab) {
+    activeDiagTab = tab || 'all';
+    renderDiagModal();
+  };
+
+  window.refreshAtomLog = async function () {
+    atomLogStatus = 'pobieranie…';
+    renderDiagModal();
+    try {
+      const res = await robotRequest('/api/log');
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const text = await res.text();
+      atomLogApi.setAtomLog(text, 'pobrano (' + text.length + ' B)');
+    } catch (err) {
+      const msg = err && err.message ? err.message : String(err);
+      atomLogStatus = 'błąd (' + msg + ')';
+      renderDiagModal();
+    }
+  };
+
+  window.showDiagnostics = function () {
+    renderDiagModal();
+    openModalDialog(document.getElementById('diagModal'));
+    window.refreshAtomLog();
+  };
+
+  window.closeDiagModal = function () {
+    closeModalDialog(document.getElementById('diagModal'));
+  };
+
+  window.copyDiagReport = async function () {
+    const text = atomLogApi.formatText(activeDiagTab);
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+        showToast('Skopiowano logi', 'Raport diagnostyczny w schowku', 'ok');
+        return;
+      }
+    } catch (e) { /* fallback poniżej */ }
+    const pre = document.getElementById('diagContent');
+    if (pre && window.getSelection && document.createRange) {
+      const range = document.createRange();
+      range.selectNodeContents(pre);
+      const sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+      try { document.execCommand('copy'); } catch (e) { /* ignore */ }
+    }
+    showToast('Skopiowano logi', 'Raport diagnostyczny zaznaczony / w schowku', 'ok');
+  };
+
+  window.downloadDiagReport = function () {
+    const text = atomLogApi.formatText('all');
+    const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'atom-studio-' + new Date().toISOString().replace(/[:.]/g, '-') + '.log';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+  };
+
+  window.clearBrowserLogs = function () {
+    atomLogApi.clear();
+    renderDiagModal();
+  };
+
+  if (!('closedBy' in HTMLDialogElement.prototype)) {
+    const outside = function (e, dlg) {
+      const r = dlg.getBoundingClientRect();
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    };
+    document.querySelectorAll('dialog[closedby="any"]').forEach(function (dlg) {
+      let pressedOutside = false;
+      dlg.addEventListener('pointerdown', function (e) {
+        pressedOutside = outside(e, dlg);
+      });
+      dlg.addEventListener('pointerup', function (e) {
+        if (pressedOutside && outside(e, dlg)) dlg.close();
+        pressedOutside = false;
+      });
+    });
+  }
 
   let uploadedProgram = null;
   let uploadBusy = false;
@@ -2608,13 +2934,27 @@
   }
 
   workspace.addChangeListener(function (event) {
-    if (!event || uploadBusy) return;
+    if (!event || event.isUiEvent) return;
+    if (Blockly.Events && typeof Blockly.Events.isEnabled === 'function' && !Blockly.Events.isEnabled()) return;
     const type = event.type;
     if (type !== Blockly.Events.BLOCK_CREATE &&
         type !== Blockly.Events.BLOCK_DELETE &&
         type !== Blockly.Events.BLOCK_CHANGE &&
         type !== Blockly.Events.BLOCK_MOVE) return;
-    refreshUploadButton();
+    if (!uploadBusy) refreshUploadButton();
+    const payload = generateRobotPayload();
+    const body = JSON.stringify(payload);
+    const dirty = uploadedProgram == null || body !== uploadedProgram;
+    const block = event.blockId && workspace.getBlockById ? workspace.getBlockById(event.blockId) : null;
+    atomLogApi.push('info', 'workspace', 'change', {
+      action: type,
+      blockType: block ? block.type : null,
+      element: event.element || null,
+      name: event.name || null,
+      loops: payload.loops.length,
+      bytes: body.length,
+      dirty: dirty
+    });
   });
 
   window.uploadToRobot = async function () {
@@ -2624,6 +2964,12 @@
     const label = document.getElementById('uploadBtnText');
     const icon = document.getElementById('uploadIcon');
     uploadBusy = true;
+    logStats.uploads++;
+    atomLogApi.push('info', 'upload', 'start', {
+      bytes: body.length,
+      loops: payload.loops.length,
+      payload: payload
+    });
     if (btn) {
       btn.disabled = true;
       btn.classList.remove('is-clean');
@@ -2632,18 +2978,71 @@
     if (icon) icon.classList.add('spin');
 
     try {
-      const res = await robotFetch('/api/upload', {
+      const res = await robotRequest('/api/upload', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: body
       });
-      if (!res.ok) throw new Error('HTTP ' + res.status);
+      if (!res.ok) {
+        let errData = null;
+        try { errData = await res.json(); } catch (e) { errData = null; }
+        const errCode = (errData && errData.error) || '';
+        atomLogApi.push('error', 'upload', 'err', {
+          kind: 'http',
+          status: res.status,
+          error: errCode || ('HTTP ' + res.status),
+          bytes: body.length
+        });
+        if (res.status === 413 || errCode === 'too_big') {
+          showToast(
+            'Program za duży',
+            'Atom odrzucił program (HTTP 413, ' + body.length + ' B — limit 12000 B).',
+            'error'
+          );
+        } else if (res.status === 500 || res.status === 507 || errCode === 'save_failed') {
+          showToast(
+            'Błąd zapisu na Atomie',
+            'Nie udało się zapisać programu w pamięci (HTTP ' + res.status + ').',
+            'error'
+          );
+        } else {
+          showToast(
+            'Błąd wgrywania (HTTP ' + res.status + ')',
+            'Atom odrzucił program (' + (errCode || 'błąd danych') + ').',
+            'error'
+          );
+        }
+        return;
+      }
       rememberUploadedProgram();
-      showToast('Program wgrany do Atoma', 'Wysłano ' + body.length + ' B');
+      atomLogApi.push('info', 'upload', 'ok', {
+        status: res.status,
+        bytes: body.length,
+        loops: payload.loops.length
+      });
+      showToast('Program wgrany do Atoma', 'Wysłano ' + body.length + ' B', 'ok');
       pollStatus();
     } catch (err) {
-      console.info('[Atom Studio] Symulacja uploadu:', payload);
-      showToast('Program przygotowany', 'Brak sieci Atoma — dołącz Wi-Fi Atom-Studio. To tylko symulacja, ' + body.length + ' B');
+      const kind = (err && err.atomKind) || 'network';
+      const errMsg = err && err.message ? err.message : String(err);
+      atomLogApi.push('error', 'upload', 'err', {
+        kind: kind,
+        error: errMsg,
+        bytes: body.length
+      });
+      if (kind === 'timeout') {
+        showToast(
+          'Przekroczono czas połączenia',
+          'Atom nie odpowiedział na czas — spróbuj ponownie.',
+          'error'
+        );
+      } else {
+        showToast(
+          'Brak połączenia z Atomem',
+          'Dołącz Wi-Fi Atom-Studio — program nie został wgrany (' + body.length + ' B).',
+          'warn'
+        );
+      }
     } finally {
       uploadBusy = false;
       if (icon) icon.classList.remove('spin');
@@ -2651,21 +3050,109 @@
     }
   };
 
-  function robotFetch(path, options) {
+  let activeHost = null;
+  let lastStatusPollSignature = null;
+
+  function getCandidateHosts() {
+    if (Array.isArray(window.__ATOM_HOSTS)) {
+      return window.__ATOM_HOSTS.slice();
+    }
     const hosts = [];
-    if (location.protocol === 'http:' && location.hostname !== '127.0.0.1' && location.hostname !== 'localhost') {
+    if (location.protocol === 'http:' || location.protocol === 'https:') {
       hosts.push('');
+      if (location.hostname === '127.0.0.1' || location.hostname === 'localhost') {
+        return hosts;
+      }
+      ROBOT_HOSTS.forEach(function (host) {
+        if (host !== location.origin && hosts.indexOf(host) === -1) hosts.push(host);
+      });
+      return hosts;
+    }
+    if (activeHost && ROBOT_HOSTS.indexOf(activeHost) !== -1) {
+      hosts.push(activeHost);
     }
     ROBOT_HOSTS.forEach(function (host) {
       if (hosts.indexOf(host) === -1) hosts.push(host);
     });
-    const attempts = hosts.map(function (host) {
+    return hosts;
+  }
+
+  async function robotRequest(path, options, opts) {
+    const reqOpts = opts || {};
+    const method = (options && options.method) || 'GET';
+    const quiet = !!reqOpts.quietStatus;
+    const hosts = getCandidateHosts();
+    const timeoutMs = Number(window.__ATOM_FETCH_TIMEOUT_MS) || 2500;
+    let lastErr = null;
+
+    for (let i = 0; i < hosts.length; i++) {
+      const host = hosts[i];
+      const url = host + path;
       const controller = new AbortController();
-      const timer = setTimeout(function () { controller.abort(); }, 2500);
-      return fetch(host + path, Object.assign({}, options || {}, { signal: controller.signal }))
-        .finally(function () { clearTimeout(timer); });
-    });
-    return Promise.any(attempts);
+      const timer = setTimeout(function () { controller.abort(); }, timeoutMs);
+      const t0 = performance.now();
+      if (!quiet) {
+        atomLogApi.push('info', 'http', 'req', { method: method, path: path, url: url || path });
+      }
+      try {
+        const res = await fetch(url, Object.assign({}, options || {}, { signal: controller.signal }));
+        const ms = Math.round(performance.now() - t0);
+        const ct = (res.headers && res.headers.get && res.headers.get('content-type')) || '';
+        const hasNext = i + 1 < hosts.length;
+        if (hasNext && (res.status === 404 || res.status === 501) && ct.indexOf('text/html') !== -1) {
+          if (!quiet) {
+            atomLogApi.push('warn', 'http', 'res', {
+              method: method, path: path, url: url || path,
+              status: res.status, ok: false, ms: ms, skipped: true
+            });
+          }
+          continue;
+        }
+        activeHost = host;
+        if (quiet) {
+          const sig = 'res:' + res.status + ':' + res.ok;
+          if (lastStatusPollSignature !== sig) {
+            lastStatusPollSignature = sig;
+            atomLogApi.push(res.ok ? 'info' : 'warn', 'http', 'res', {
+              method: method, path: path, url: url || path,
+              status: res.status, ok: res.ok, ms: ms
+            });
+          }
+        } else {
+          atomLogApi.push(res.ok ? 'info' : 'warn', 'http', 'res', {
+            method: method, path: path, url: url || path,
+            status: res.status, ok: res.ok, ms: ms
+          });
+        }
+        res._atomHost = host || location.origin;
+        return res;
+      } catch (err) {
+        const ms = Math.round(performance.now() - t0);
+        const isTimeout = err && err.name === 'AbortError';
+        const kind = isTimeout ? 'timeout' : 'network';
+        const msg = err && err.message ? err.message : String(err);
+        if (quiet) {
+          const sig = 'err:' + kind;
+          if (lastStatusPollSignature !== sig) {
+            lastStatusPollSignature = sig;
+            atomLogApi.push('warn', 'http', 'err', {
+              method: method, path: path, url: url || path,
+              kind: kind, error: msg, ms: ms
+            });
+          }
+        } else {
+          atomLogApi.push('error', 'http', 'err', {
+            method: method, path: path, url: url || path,
+            kind: kind, error: msg, ms: ms
+          });
+        }
+        lastErr = err instanceof Error ? err : new Error(msg);
+        lastErr.atomKind = kind;
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    throw lastErr || new Error(path);
   }
 
   function setDot(id, kind) {
@@ -2724,12 +3211,38 @@
   function setHud(data) {
     const link = document.getElementById('linkLabel');
     const pad = document.getElementById('padLabel');
+    currentStatusData = data || null;
     if (!data) {
+      if (currentOnlineState !== false) {
+        currentOnlineState = false;
+        currentPadState = null;
+        atomLogApi.push('warn', 'link', 'offline', {});
+      }
       setDot('linkDot', 'off');
       setDot('padDot', 'off');
       if (link) link.textContent = 'Atom: poza siecią';
       if (pad) pad.textContent = 'pad: —';
+      renderDiagModalIfOpen();
       return;
+    }
+    if (currentOnlineState !== true) {
+      currentOnlineState = true;
+      atomLogApi.push('info', 'link', 'online', {
+        voltage: data.voltage ?? null,
+        pad: !!data.pad,
+        model: data.model || null,
+        ip: data.ip || null,
+        boot: data.boot ?? null
+      });
+    }
+    const padNow = !!data.pad;
+    if (currentPadState !== padNow) {
+      currentPadState = padNow;
+      atomLogApi.push('info', 'link', 'pad', {
+        pad: padNow,
+        model: data.model || null,
+        padBattery: data.padBattery ?? null
+      });
     }
     setDot('linkDot', '');
     if (link) link.textContent = atomStatusText(data);
@@ -2742,15 +3255,23 @@
       setDot('padDot', 'wait');
       if (pad) pad.textContent = 'pad szuka';
     }
+    renderDiagModalIfOpen();
   }
 
+  let statusPollInFlight = false;
+
   async function pollStatus() {
+    if (statusPollInFlight) return;
+    statusPollInFlight = true;
+    logStats.statusPolls++;
     try {
-      const res = await robotFetch('/api/status');
-      if (!res.ok) throw new Error('status');
+      const res = await robotRequest('/api/status', {}, { quietStatus: true });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
       setHud(await res.json());
     } catch (err) {
       setHud(null);
+    } finally {
+      statusPollInFlight = false;
     }
   }
 
@@ -2763,12 +3284,15 @@
   function loadStarterProgram() {
     const holder = document.getElementById('starterProgram');
     if (!holder) return;
+    Blockly.Events.disable();
     try {
       const dom = Blockly.utils.xml.textToDom(holder.outerHTML);
       Blockly.Xml.domToWorkspace(dom, workspace);
       paintWorkspaceShadows(workspace);
     } catch (err) {
       console.error('[Atom Studio] Nie udało się wczytać programu startowego:', err);
+    } finally {
+      Blockly.Events.enable();
     }
   }
 
@@ -2975,41 +3499,32 @@
     Blockly.svgResize(workspace);
   }
 
-  async function robotFetchFirstOk(path) {
-    const hosts = [];
-    if (location.protocol === 'http:' && location.hostname !== '127.0.0.1' && location.hostname !== 'localhost') {
-      hosts.push('');
-    }
-    ROBOT_HOSTS.forEach(function (host) {
-      if (hosts.indexOf(host) === -1) hosts.push(host);
-    });
-    for (let i = 0; i < hosts.length; i++) {
-      const controller = new AbortController();
-      const timer = setTimeout(function () { controller.abort(); }, 2500);
-      try {
-        const res = await fetch(hosts[i] + path, { signal: controller.signal });
-        if (res.ok) return res;
-      } catch (err) {
-        // Kolejny adres.
-      } finally {
-        clearTimeout(timer);
-      }
-    }
-    throw new Error(path);
-  }
-
   async function loadWorkspaceFromAtom() {
     try {
-      const res = await robotFetchFirstOk('/api/program');
+      const res = await robotRequest('/api/program');
+      if (!res.ok) throw new Error('HTTP ' + res.status);
       const payload = await res.json();
       if (!payload || !Array.isArray(payload.loops)) throw new Error('program');
       buildWorkspaceFromProgram(payload);
       rememberUploadedProgram();
+      const body = JSON.stringify(payload);
+      atomLogApi.push('info', 'program', 'loaded', {
+        host: res._atomHost || location.origin,
+        bytes: body.length,
+        loops: payload.loops.length,
+        payload: payload
+      });
     } catch (err) {
+      const reason = err && err.message ? err.message : String(err);
       console.info('[Atom Studio] Nie ma programu na Atomie, zostaje przykładowy.', err);
       loadStarterProgram();
       uploadedProgram = null;
       refreshUploadButton();
+      const payload = generateRobotPayload();
+      atomLogApi.push('info', 'program', 'starter', {
+        reason: reason,
+        payload: payload
+      });
     }
   }
 
