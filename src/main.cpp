@@ -15,6 +15,8 @@
 #include "esp_wifi.h"
 #include <freertos/semphr.h>
 #include <stdarg.h>
+#include "demo_program.h"
+#include "runtime.h"
 
 #if __has_include("wifi_secrets.h")
 #include "wifi_secrets.h"
@@ -42,30 +44,26 @@ static const uint8_t IMU_ADDR = 0x68;
 
 static const char *AP_SSID = "Atom-Studio";
 
-// Ten sam program, co startowy w edytorze: zielona kropka, przycisk Atoma zamienia ją w czerwone serce.
-static const char DEMO_JSON[] = R"json({
-  "loops": [
-    {
-      "while": {"type": "bool", "value": true},
-      "actions": [
-        {
-          "type": "if_else",
-          "condition": {"type": "atom_pressed"},
-          "then": [{"type": "matrix", "icon": "HEART", "color": "RED"}],
-          "else": [{"type": "matrix", "icon": "DOT", "color": "GREEN"}]
-        }
-      ]
-    }
-  ]
-})json";
-
 Adafruit_NeoPixel matrix(NUM_LEDS, MATRIX_PIN, NEO_GRB + NEO_KHZ800);
 ControllerPtr myController = nullptr;
 WebServer server(80);
 Preferences prefs;
-JsonDocument program;
+ProgramRuntime robot;
+
+static const char *PROGRAM_PATH = "/program.json";
+static const char *PROGRAM_TMP_PATH = "/program.tmp";
+static const size_t MAX_PROGRAM_BYTES = 12000;
+static const size_t MAX_NVS_FALLBACK_BYTES = 3800;
+static const size_t MIN_FS_MARGIN_BYTES = 8192;
 
 bool editorOk = false;
+bool progSaved = false;
+size_t ramProgBytes = 0;
+char ramProgHash[9] = "";
+size_t savedProgBytes = 0;
+char savedProgHash[9] = "";
+size_t cachedFsTotal = 0;
+size_t cachedFsFree = 0;
 bool motionOk = false;
 bool inaOk = false;
 bool imuOk = false;
@@ -79,52 +77,10 @@ unsigned long imuLastUs = 0;
 BMI270 bmi270;
 // Czas od poprzedniego przebiegu programu (s). Do prędkość += a * tick.
 float loopTickSec = 0.01f;
-bool programUsesImu = false;
-bool matrixDirty = true;
 size_t homeNetIndex = 0;
 float batteryVolts = -1;
 float batteryAmps = 0;  // INA226: po korekcie znaku + = ładowanie (Rshunt 0.02 Ω)
 unsigned long matrixHoldUntil = 0;
-
-struct VarSlot {
-    char name[24];
-    float value;
-    bool used;
-};
-VarSlot vars[24];
-
-struct IconDef {
-    const char *name;
-    uint8_t pixels[25];
-};
-
-static const IconDef ICONS[] = {
-    {"EMPTY", {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}},
-    {"DOT", {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}},
-    {"HEART", {0, 1, 0, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 0, 0, 0, 1, 0, 0}},
-    {"CIRCLE", {0, 1, 1, 1, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 1, 1, 0, 0, 0, 1, 0, 1, 1, 1, 0}},
-    {"SQUARE", {1, 1, 1, 1, 1, 1, 0, 0, 0, 1, 1, 0, 0, 0, 1, 1, 0, 0, 0, 1, 1, 1, 1, 1, 1}},
-    {"TRIANGLE", {0, 0, 1, 0, 0, 0, 1, 1, 1, 0, 0, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1}},
-    {"SMILE", {0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 1, 0}},
-    {"ROBOT_EYES", {0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0}},
-    {"SAD", {0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 0, 1, 0, 0, 0, 1}},
-    {"ANGRY", {1, 0, 0, 0, 1, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0}},
-    {"ARROW_UP", {0, 0, 1, 0, 0, 0, 1, 1, 1, 0, 1, 0, 1, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0}},
-    {"ARROW_DOWN", {0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0, 1, 1, 1, 0, 0, 0, 1, 0, 0}},
-    {"ARROW_LEFT", {0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 1, 1, 1, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0}},
-    {"ARROW_RIGHT", {0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 1, 1, 1, 1, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0}},
-    {"BOLT", {0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 1, 1, 0, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0}},
-    {"BATTERY", {0, 1, 1, 1, 0, 1, 0, 0, 0, 1, 1, 0, 1, 0, 1, 1, 0, 1, 0, 1, 1, 1, 1, 1, 1}},
-    {"CHECK", {0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0}},
-    {"CROSS", {1, 0, 0, 0, 1, 0, 1, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0, 1, 0, 0, 0, 1}},
-};
-
-int frameMotor[2];
-bool frameMotorSet[2];
-int lastMotorLog[2] = {0, 0};
-int sentServo[4] = {-999, -999, -999, -999};
-int loggedServo[4] = {-999, -999, -999, -999};
-int sentMotor[2] = {-999, -999};
 
 // Dwa oddzielne pierścienie logów:
 // - sysRing: zdarzenia krytyczne i systemowe (zapisywane atomowo do /session.log)
@@ -146,13 +102,9 @@ static int teleFilled = 0;
 static uint32_t bootCount = 0;
 static unsigned long lastMotionActivityMs = 0;
 static size_t cachedNvsFree = 0;
-static size_t cachedFsFree = 0;
 static unsigned long lastSaveLogFailMs = 0;
 
-static const char *BTN_NAMES[] = {
-    "A", "B", "X", "Y", "L1", "R1", "L2", "R2", "UP", "DOWN", "LEFT", "RIGHT"
-};
-static const int BTN_COUNT = 12;
+static const int BTN_COUNT = RUNTIME_BUTTONS;
 // Krótsze niż tyle milisekund ląduje w logu jako glitch. Stanu przycisku to nie wstrzymuje.
 static const unsigned long BTN_DEBOUNCE_MS = 30;
 
@@ -189,6 +141,7 @@ void noteSysf(bool flushNow, const char *fmt, ...);
 void noteTele(const char *msg, bool toSerial);
 void note(const char *msg);
 void saveLog();
+void updateFsStats();
 
 const char *resetReasonName(esp_reset_reason_t r) {
     switch (r) {
@@ -204,13 +157,6 @@ const char *resetReasonName(esp_reset_reason_t r) {
         case ESP_RST_SDIO: return "SDIO";
         default: return "UNKNOWN";
     }
-}
-
-size_t getFsFreeBytes() {
-    if (!editorOk) return 0;
-    size_t total = LittleFS.totalBytes();
-    size_t used = LittleFS.usedBytes();
-    return total > used ? (total - used) : 0;
 }
 
 void noteSys(const char *msg, bool flushNow) {
@@ -277,7 +223,7 @@ void saveLog() {
     sysLogDirty = false;
     sysDirtySince = 0;
     lastSaveLogFailMs = 0;
-    cachedFsFree = getFsFreeBytes();
+    updateFsStats();
 }
 
 void loadLog() {
@@ -486,22 +432,6 @@ void pollImu() {
     updateTiltFromAccelGyro(fax, fay, faz);
 }
 
-float tiltOf(const char *axis) {
-    if (!imuOk) return 0;
-    if (!strcmp(axis, "X")) return tiltDeg[0];
-    if (!strcmp(axis, "Y")) return tiltDeg[1];
-    if (!strcmp(axis, "Z")) return tiltDeg[2];
-    return 0;
-}
-
-float gyroOf(const char *axis) {
-    if (!imuOk) return 0;
-    if (!strcmp(axis, "X")) return gyroDps[0];
-    if (!strcmp(axis, "Y")) return gyroDps[1];
-    if (!strcmp(axis, "Z")) return gyroDps[2];
-    return 0;
-}
-
 void writeMotion(uint8_t reg, uint8_t value) {
     if (!motionOk) return;
     Wire.beginTransmission(MOTION_ADDR);
@@ -510,188 +440,94 @@ void writeMotion(uint8_t reg, uint8_t value) {
     Wire.endTransmission();
 }
 
-void applyMotor(int channel, int speed) {
-    if (channel < 1) channel = 1;
-    if (channel > 2) channel = 2;
-    if (speed > 127) speed = 127;
-    if (speed < -127) speed = -127;
-    int idx = channel - 1;
-    if (sentMotor[idx] == speed) return;
-    sentMotor[idx] = speed;
-    writeMotion(0x20 + idx, (uint8_t)(int8_t)speed);
-    if (speed != 0) lastMotionActivityMs = millis();
-}
-
-void stopMotors() {
-    applyMotor(1, 0);
-    applyMotor(2, 0);
-}
-
-void resetServoCache() {
-    for (int i = 0; i < 4; i++) {
-        sentServo[i] = -999;
-        loggedServo[i] = -999;
-    }
-    sentMotor[0] = sentMotor[1] = -999;
-}
-
-void applyServo(int channel, int angle) {
-    if (channel < 1) channel = 1;
-    if (channel > 4) channel = 4;
-    if (angle < 0) angle = 0;
-    if (angle > 180) angle = 180;
-    int idx = channel - 1;
-    if (sentServo[idx] == angle) return;
-    // I2C od razu przy każdej zmianie kąta — bez żadnego throttle.
-    sentServo[idx] = angle;
-    writeMotion((uint8_t)idx, (uint8_t)angle);
+void hwWriteMotion(void *, uint8_t reg, uint8_t value) {
+    // I2C od razu przy każdej zmianie — bez żadnego throttle.
+    writeMotion(reg, value);
     unsigned long now = millis();
+    if (reg >= 0x20) {
+        if (value != 0) lastMotionActivityMs = now;
+        return;
+    }
+    if (reg > 3) return;
     lastMotionActivityMs = now;
+    static int lastLoggedServo[4] = {-999, -999, -999, -999};
     static unsigned long lastServoLogMs[4] = {0, 0, 0, 0};
-    int delta = abs(angle - loggedServo[idx]);
-    if (loggedServo[idx] < 0 || delta >= 5 || (now - lastServoLogMs[idx] >= 40)) {
-        loggedServo[idx] = angle;
-        lastServoLogMs[idx] = now;
+    int angle = (int)value;
+    int delta = abs(angle - lastLoggedServo[reg]);
+    if (lastLoggedServo[reg] < 0 || delta >= 5 || (now - lastServoLogMs[reg] >= 40)) {
+        lastLoggedServo[reg] = angle;
+        lastServoLogMs[reg] = now;
         char line[32];
-        snprintf(line, sizeof(line), "SERVO %d %d", channel, angle);
+        snprintf(line, sizeof(line), "SERVO %d %d", reg + 1, angle);
         // Wysokoczęstotliwościowa telemetria tylko do teleRing (RAM) — nigdy nie nadpisuje sysRing!
         noteTele(line, false);
     }
 }
 
-void beginFrame() {
-    frameMotorSet[0] = false;
-    frameMotorSet[1] = false;
-}
-
-void endFrame() {
-    for (int i = 0; i < 2; i++) {
-        int speed = frameMotorSet[i] ? frameMotor[i] : 0;
-        applyMotor(i + 1, speed);
-        lastMotorLog[i] = speed;
-    }
-    // NeoPixel show() blokuje przerwania — bez pada od razu; z padem max co ~80 ms,
-    // żeby przycisk pada nadal zmieniał matrycę, a BT nie dostawał show co 5 ms.
-    if (!matrixDirty) return;
-    static unsigned long lastMatrixShow = 0;
-    unsigned long t = millis();
-    if (padSnap.connected && t - lastMatrixShow < 80) return;
-    matrix.show();
-    matrixDirty = false;
-    lastMatrixShow = t;
-}
-
-void queueMotor(int channel, int speed) {
-    if (channel < 1 || channel > 2) return;
-    if (speed > 127) speed = 127;
-    if (speed < -127) speed = -127;
-    frameMotor[channel - 1] = speed;
-    frameMotorSet[channel - 1] = true;
-}
-
-uint32_t colorOf(const char *name) {
-    if (!strcmp(name, "RED")) return matrix.Color(255, 0, 0);
-    if (!strcmp(name, "BLUE")) return matrix.Color(0, 90, 255);
-    if (!strcmp(name, "YELLOW")) return matrix.Color(255, 190, 0);
-    if (!strcmp(name, "PURPLE")) return matrix.Color(170, 0, 255);
-    if (!strcmp(name, "ORANGE")) return matrix.Color(255, 90, 0);
-    if (!strcmp(name, "WHITE")) return matrix.Color(255, 255, 255);
-    return matrix.Color(0, 220, 40);
-}
-
-// Kurczak ma własne kolory i ignoruje pole color.
-// 1 = żółty, 2 = pomarańcz (dziób w kolumnie 5 wierszu 3 i łapki), 0 = zgaszone.
-static const uint8_t CHICKEN_PX[25] = {
-    0, 1, 1, 0, 0,
-    1, 1, 0, 1, 0,
-    1, 1, 1, 1, 2,
-    1, 1, 1, 1, 0,
-    2, 0, 0, 2, 0
-};
-
-void drawIcon(const char *name, const char *colorName) {
-    static char lastName[24] = "";
-    static char lastColor[16] = "";
-    const char *n = name ? name : "";
-    const char *c = colorName ? colorName : "GREEN";
-    if (!strcmp(lastName, n) && !strcmp(lastColor, c) && !matrixDirty) return;
-    strncpy(lastName, n, sizeof(lastName) - 1);
-    lastName[sizeof(lastName) - 1] = '\0';
-    strncpy(lastColor, c, sizeof(lastColor) - 1);
-    lastColor[sizeof(lastColor) - 1] = '\0';
-
+void hwClearMatrix(void *) {
     matrix.clear();
-    if (n[0] && !strcmp(n, "CHICKEN")) {
-        for (int i = 0; i < NUM_LEDS; i++) {
-            if (CHICKEN_PX[i] == 1) matrix.setPixelColor(i, matrix.Color(255, 190, 0));
-            else if (CHICKEN_PX[i] == 2) matrix.setPixelColor(i, matrix.Color(255, 90, 0));
-        }
-        matrixDirty = true;
-        return;
-    }
-    const uint8_t *pixels = nullptr;
-    for (size_t i = 0; i < sizeof(ICONS) / sizeof(ICONS[0]); i++) {
-        if (!strcmp(ICONS[i].name, n)) {
-            pixels = ICONS[i].pixels;
-            break;
-        }
-    }
-    uint32_t color = colorOf(c);
-    if (!pixels) {
-        matrixDirty = true;
-        return;
-    }
-    for (int i = 0; i < NUM_LEDS; i++) {
-        if (pixels[i]) matrix.setPixelColor(i, color);
-    }
-    matrixDirty = true;
 }
 
-float getVar(const char *name) {
-    if (!name || !name[0]) return 0;
-    for (auto &slot : vars) {
-        if (slot.used && !strcmp(slot.name, name)) return slot.value;
-    }
-    return 0;
+void hwSetPixel(void *, int index, uint8_t r, uint8_t g, uint8_t b) {
+    matrix.setPixelColor(index, matrix.Color(r, g, b));
 }
 
-void setVar(const char *name, float value) {
-    if (!name || !name[0]) return;
-    VarSlot *freeSlot = nullptr;
-    for (auto &slot : vars) {
-        if (slot.used && !strcmp(slot.name, name)) {
-            slot.value = value;
-            return;
-        }
-        if (!slot.used && !freeSlot) freeSlot = &slot;
-    }
-    if (!freeSlot) return;
-    strncpy(freeSlot->name, name, sizeof(freeSlot->name) - 1);
-    freeSlot->name[sizeof(freeSlot->name) - 1] = '\0';
-    freeSlot->value = value;
-    freeSlot->used = true;
+RuntimeHooks motionHooks() {
+    RuntimeHooks hooks;
+    hooks.writeMotion = hwWriteMotion;
+    hooks.clearMatrix = hwClearMatrix;
+    hooks.setPixel = hwSetPixel;
+    hooks.ctx = nullptr;
+    return hooks;
+}
+
+void stopMotors() {
+    runtimeStopMotors(robot, motionHooks());
 }
 
 bool padConnected() {
     return padSnap.connected;
 }
 
-int axisOf(const char *name) {
-    if (!padSnap.connected || !name) return 0;
-    if (!strcmp(name, "L↔") || !strcmp(name, "LX")) return padSnap.axis[0];
-    if (!strcmp(name, "L↕") || !strcmp(name, "LY")) return padSnap.axis[1];
-    if (!strcmp(name, "R↔") || !strcmp(name, "RX")) return padSnap.axis[2];
-    if (!strcmp(name, "R↕") || !strcmp(name, "RY")) return padSnap.axis[3];
-    return 0;
+void flushMatrixShow() {
+    // NeoPixel show() blokuje przerwania — bez pada od razu; z padem max co ~80 ms,
+    // żeby przycisk pada nadal zmieniał matrycę, a BT nie dostawał show co 5 ms.
+    if (!robot.matrixDirty) return;
+    static unsigned long lastMatrixShow = 0;
+    unsigned long t = millis();
+    if (padSnap.connected && t - lastMatrixShow < 80) return;
+    matrix.show();
+    robot.matrixDirty = false;
+    lastMatrixShow = t;
 }
 
-bool buttonOf(const char *name) {
-    if (!name) return false;
-    for (int i = 0; i < BTN_COUNT; i++) {
-        if (!strcmp(BTN_NAMES[i], name)) return btnStable[i];
+void runProgram() {
+    RobotInput in{};
+    in.padConnected = padSnap.connected;
+    for (int i = 0; i < 4; i++) in.axis[i] = padSnap.axis[i];
+    for (int i = 0; i < BTN_COUNT; i++) in.button[i] = btnStable[i];
+    in.atomPressed = atomPressed;
+    in.imuOk = imuOk;
+    for (int i = 0; i < 3; i++) {
+        in.tilt[i] = tiltDeg[i];
+        in.gyro[i] = gyroDps[i];
     }
-    return false;
+    in.tickSec = loopTickSec;
+    runtimeRunFrame(robot, in, motionHooks());
+    flushMatrixShow();
 }
+
+bool loadProgramText(const char *text, bool *outNoMemory = nullptr) {
+    if (outNoMemory) *outNoMemory = false;
+    const char *err = nullptr;
+    if (!runtimeLoad(robot, text, motionHooks(), &err)) {
+        if (outNoMemory && err && !strcmp(err, "NoMemory")) *outNoMemory = true;
+        Serial.printf("JSON odrzucony: %s\n", err ? err : "");
+        return false;
+    }
+    return true;
+}
+
 
 // Snapshot pada — wołane z btTask zaraz po BP32.update(), pod padLock.
 void snapshotPadFromController() {
@@ -714,18 +550,20 @@ void snapshotPadFromController() {
     // Tryb S zgłasza układ Nintendo (A po prawej). Na obudowie Lite 2 litery są jak w Xboxie.
     bool nintendo = myController->getModel() == Controller::CONTROLLER_TYPE_SwitchProController;
     uint8_t dpad = myController->dpad();
-    padSnap.rawBtn[0] = nintendo ? myController->b() : myController->a();
-    padSnap.rawBtn[1] = nintendo ? myController->a() : myController->b();
-    padSnap.rawBtn[2] = nintendo ? myController->y() : myController->x();
-    padSnap.rawBtn[3] = nintendo ? myController->x() : myController->y();
-    padSnap.rawBtn[4] = myController->l1();
-    padSnap.rawBtn[5] = myController->r1();
-    padSnap.rawBtn[6] = myController->l2();
-    padSnap.rawBtn[7] = myController->r2();
-    padSnap.rawBtn[8] = dpad & DPAD_UP;
-    padSnap.rawBtn[9] = dpad & DPAD_DOWN;
-    padSnap.rawBtn[10] = dpad & DPAD_LEFT;
-    padSnap.rawBtn[11] = dpad & DPAD_RIGHT;
+    PadRaw raw{};
+    raw.a = myController->a();
+    raw.b = myController->b();
+    raw.x = myController->x();
+    raw.y = myController->y();
+    raw.l1 = myController->l1();
+    raw.r1 = myController->r1();
+    raw.l2 = myController->l2();
+    raw.r2 = myController->r2();
+    raw.up = dpad & DPAD_UP;
+    raw.down = dpad & DPAD_DOWN;
+    raw.left = dpad & DPAD_LEFT;
+    raw.right = dpad & DPAD_RIGHT;
+    runtimeShellButtons(nintendo, raw, padSnap.rawBtn);
 }
 
 void drainBtNotes() {
@@ -752,7 +590,7 @@ void pollPadButtons() {
             if (!btnStable[i] && !btnLastRaw[i]) continue;
             if (btnStable[i]) {
                 char line[40];
-                snprintf(line, sizeof(line), "BTN %s up", BTN_NAMES[i]);
+                snprintf(line, sizeof(line), "BTN %s up", runtimeButtonName(i));
                 noteTele(line, true);
             }
             btnStable[i] = false;
@@ -772,7 +610,7 @@ void pollPadButtons() {
             if (now - btnGlitchLogAt[i] > 400) {
                 char line[56];
                 snprintf(line, sizeof(line), "BTN %s glitch x%u %lums",
-                         BTN_NAMES[i], (unsigned)btnGlitchN[i], held);
+                         runtimeButtonName(i), (unsigned)btnGlitchN[i], held);
                 noteTele(line, false);
                 btnGlitchN[i] = 0;
                 btnGlitchLogAt[i] = now;
@@ -782,203 +620,326 @@ void pollPadButtons() {
         btnChangeAt[i] = now;
         btnStable[i] = raw;
         char line[40];
-        snprintf(line, sizeof(line), "BTN %s %s", BTN_NAMES[i], raw ? "down" : "up");
+        snprintf(line, sizeof(line), "BTN %s %s", runtimeButtonName(i), raw ? "down" : "up");
         noteTele(line, false);
     }
 }
 
-float numOf(JsonVariant v);
-bool truthOf(JsonVariant v);
-
-float numOf(JsonVariant v) {
-    if (v.isNull()) return 0;
-    if (v.is<bool>()) return v.as<bool>() ? 1.0f : 0.0f;
-    if (v.is<float>() || v.is<int>() || v.is<double>()) return v.as<float>();
-    if (!v.is<JsonObject>()) return 0;
-    JsonObject o = v.as<JsonObject>();
-    const char *type = o["type"] | "";
-    if (!strcmp(type, "number")) return o["value"] | 0.0f;
-    if (!strcmp(type, "bool")) return (o["value"] | false) ? 1.0f : 0.0f;
-    if (!strcmp(type, "axis")) return (float)axisOf(o["axis"] | "");
-    if (!strcmp(type, "tilt")) return tiltOf(o["axis"] | "Y");
-    if (!strcmp(type, "gyro")) return gyroOf(o["axis"] | "Y");
-    if (!strcmp(type, "tick")) return loopTickSec;
-    if (!strcmp(type, "var")) return getVar(o["name"] | "");
-    if (!strcmp(type, "map")) {
-        float x = numOf(o["value"]);
-        float in0 = numOf(o["in"][0]);
-        float in1 = numOf(o["in"][1]);
-        float out0 = numOf(o["out"][0]);
-        float out1 = numOf(o["out"][1]);
-        if (fabsf(in1 - in0) < 0.0001f) return out0;
-        return out0 + ((x - in0) / (in1 - in0)) * (out1 - out0);
-    }
-    if (!strcmp(type, "arith")) {
-        float a = numOf(o["a"]);
-        float b = numOf(o["b"]);
-        const char *op = o["op"] | "+";
-        if (!strcmp(op, "-")) return a - b;
-        if (!strcmp(op, "*")) return a * b;
-        if (!strcmp(op, "/")) return fabsf(b) < 0.0001f ? 0 : a / b;
-        return a + b;
-    }
-    return truthOf(v) ? 1.0f : 0.0f;
-}
-
-bool truthOf(JsonVariant v) {
-    if (v.isNull()) return false;
-    if (v.is<bool>()) return v.as<bool>();
-    if (v.is<float>() || v.is<int>() || v.is<double>()) return fabsf(v.as<float>()) > 0.0001f;
-    if (!v.is<JsonObject>()) return false;
-    JsonObject o = v.as<JsonObject>();
-    const char *type = o["type"] | "";
-    if (!strcmp(type, "bool")) return o["value"] | false;
-    if (!strcmp(type, "btn_pressed")) return buttonOf(o["btn"] | "");
-    if (!strcmp(type, "atom_pressed")) return atomPressed;
-    if (!strcmp(type, "pad_connected")) return padConnected();
-    if (!strcmp(type, "not")) return !truthOf(o["value"]);
-    if (!strcmp(type, "logic")) {
-        bool a = truthOf(o["a"]);
-        bool b = truthOf(o["b"]);
-        return !strcmp(o["op"] | "and", "or") ? (a || b) : (a && b);
-    }
-    if (!strcmp(type, "compare")) {
-        float a = numOf(o["a"]);
-        float b = numOf(o["b"]);
-        const char *op = o["op"] | "=";
-        if (!strcmp(op, "<")) return a < b;
-        if (!strcmp(op, ">")) return a > b;
-        return fabsf(a - b) < 0.5f;
-    }
-    return fabsf(numOf(v)) > 0.0001f;
-}
-
-void runActions(JsonArray actions);
-
-void runActions(JsonArray actions) {
-    if (actions.isNull()) return;
-    for (JsonObject action : actions) {
-        const char *type = action["type"] | "";
-        if (!strcmp(type, "motor")) {
-            queueMotor(action["channel"] | 1, (int)lroundf(numOf(action["speed"])));
-        } else if (!strcmp(type, "servo")) {
-            applyServo(action["channel"] | 1, (int)lroundf(numOf(action["angle"])));
-        } else if (!strcmp(type, "matrix")) {
-            drawIcon(action["icon"] | "SMILE", action["color"] | "GREEN");
-        } else if (!strcmp(type, "if")) {
-            if (truthOf(action["condition"])) runActions(action["then"].as<JsonArray>());
-        } else if (!strcmp(type, "if_else")) {
-            if (truthOf(action["condition"])) runActions(action["then"].as<JsonArray>());
-            else runActions(action["else"].as<JsonArray>());
-        } else if (!strcmp(type, "var_set")) {
-            setVar(action["name"] | "", numOf(action["value"]));
-        } else if (!strcmp(type, "var_change")) {
-            const char *name = action["name"] | "";
-            setVar(name, getVar(name) + numOf(action["delta"]));
+void restorePreviousProgram() {
+    if (editorOk && LittleFS.exists(PROGRAM_PATH)) {
+        File oldFile = LittleFS.open(PROGRAM_PATH, "r");
+        if (oldFile) {
+            robot.program.clear();
+            DeserializationError err = deserializeJson(robot.program, oldFile);
+            oldFile.close();
+            if (!err && robot.program["loops"].is<JsonArray>()) {
+                return;
+            }
         }
     }
+    loadProgramText(DEMO_JSON);
 }
 
-void runProgram() {
-    beginFrame();
-    JsonArray loops = program["loops"].as<JsonArray>();
-    for (JsonObject loop : loops) {
-        JsonVariant cond = loop["while"];
-        if (cond.isNull() || truthOf(cond)) runActions(loop["actions"].as<JsonArray>());
+uint32_t fnv1a32(const uint8_t *data, size_t len) {
+    uint32_t h = 2166136261u;
+    for (size_t i = 0; i < len; i++) {
+        h ^= data[i];
+        h *= 16777619u;
     }
-    endFrame();
+    return h;
 }
 
-bool parseProgramJson(const char *text, JsonDocument &outDoc, char *errOut = nullptr, size_t errOutLen = 0) {
-    DeserializationError err = deserializeJson(outDoc, text ? text : "");
-    if (err) {
-        if (errOut && errOutLen) {
-            strncpy(errOut, err.c_str(), errOutLen - 1);
-            errOut[errOutLen - 1] = '\0';
-        }
-        Serial.printf("JSON odrzucony: %s\n", err.c_str());
+void formatHash32(uint32_t h, char out[9]) {
+    snprintf(out, 9, "%08x", (unsigned)h);
+}
+
+void updateFsStats() {
+    if (!editorOk) {
+        cachedFsTotal = 0;
+        cachedFsFree = 0;
+        return;
+    }
+    size_t total = LittleFS.totalBytes();
+    size_t used = LittleFS.usedBytes();
+    cachedFsTotal = total;
+    cachedFsFree = (total > used) ? (total - used) : 0;
+}
+
+bool readFileToString(const char *path, String &out) {
+    if (!editorOk) return false;
+    File file = LittleFS.open(path, "r");
+    if (!file || file.isDirectory()) {
+        if (file) file.close();
         return false;
     }
-    if (!outDoc["loops"].is<JsonArray>()) {
-        if (errOut && errOutLen) {
-            strncpy(errOut, "no_loops", errOutLen - 1);
-            errOut[errOutLen - 1] = '\0';
+    size_t sz = file.size();
+    if (sz == 0 || sz > MAX_PROGRAM_BYTES) {
+        file.close();
+        return false;
+    }
+    out = "";
+    if (!out.reserve(sz + 1)) {
+        file.close();
+        return false;
+    }
+    uint8_t buf[256];
+    size_t total = 0;
+    while (total < sz) {
+        size_t chunk = sz - total;
+        if (chunk > sizeof(buf)) chunk = sizeof(buf);
+        size_t got = file.read(buf, chunk);
+        if (got == 0) break;
+        if (!out.concat(buf, (unsigned int)got)) {
+            file.close();
+            out = "";
+            return false;
         }
-        Serial.println("JSON odrzucony: brak loops");
+        total += got;
+    }
+    file.close();
+    if (total != sz) {
+        out = "";
         return false;
     }
     return true;
 }
 
-void activateProgram(const JsonDocument &next, const char *text) {
-    program = next;
-    memset(vars, 0, sizeof(vars));
-    resetServoCache();
-    stopMotors();
-    // Szybki skan JSON — bez IMU I2C nie bije po radiu BT.
-    programUsesImu = text && (strstr(text, "\"tilt\"") || strstr(text, "\"gyro\""));
+void clearLegacyNvsProgram() {
+    bool hasOld = false;
+    if (prefs.begin("atom", true)) {
+        hasOld = prefs.isKey("prog");
+        cachedNvsFree = prefs.freeEntries();
+        prefs.end();
+    }
+    if (hasOld && prefs.begin("atom", false)) {
+        prefs.remove("prog");
+        cachedNvsFree = prefs.freeEntries();
+        prefs.end();
+        Serial.println("Usunieto stary klucz prog z NVS");
+    }
 }
 
-bool loadProgramText(const char *text, char *errOut = nullptr, size_t errOutLen = 0) {
-    JsonDocument next;
-    if (!parseProgramJson(text, next, errOut, errOutLen)) return false;
-    activateProgram(next, text);
+bool saveProgram(const String &body, String &errOut) {
+    const size_t len = body.length();
+    const uint32_t expectedHash = fnv1a32((const uint8_t *)body.c_str(), len);
+
+    if (!editorOk) {
+        editorOk = LittleFS.begin(false);
+    }
+
+    if (editorOk) {
+        updateFsStats();
+        if (cachedFsFree < len + MIN_FS_MARGIN_BYTES) {
+            errOut = "no_space";
+            return false;
+        }
+        if (LittleFS.exists(PROGRAM_TMP_PATH)) {
+            LittleFS.remove(PROGRAM_TMP_PATH);
+        }
+        File tmp = LittleFS.open(PROGRAM_TMP_PATH, "w");
+        if (!tmp) {
+            errOut = "tmp_open_failed";
+            return false;
+        }
+        size_t written = tmp.write((const uint8_t *)body.c_str(), len);
+        tmp.flush();
+        tmp.close();
+        if (written != len) {
+            LittleFS.remove(PROGRAM_TMP_PATH);
+            updateFsStats();
+            errOut = (cachedFsFree < len + MIN_FS_MARGIN_BYTES) ? "no_space" : "tmp_write_incomplete";
+            return false;
+        }
+
+        // Weryfikacja rozmiaru i pełnego odczytu strumieniowo bez alokacji dużego bufora w RAM.
+        File check = LittleFS.open(PROGRAM_TMP_PATH, "r");
+        if (!check || check.size() != len) {
+            if (check) check.close();
+            LittleFS.remove(PROGRAM_TMP_PATH);
+            errOut = "tmp_verify_size";
+            return false;
+        }
+        uint8_t buf[256];
+        size_t totalRead = 0;
+        uint32_t readHash = 2166136261u;
+        while (totalRead < len) {
+            size_t chunk = len - totalRead;
+            if (chunk > sizeof(buf)) chunk = sizeof(buf);
+            size_t got = check.read(buf, chunk);
+            if (got == 0) break;
+            for (size_t i = 0; i < got; i++) {
+                readHash ^= buf[i];
+                readHash *= 16777619u;
+            }
+            totalRead += got;
+        }
+        check.close();
+        if (totalRead != len || readHash != expectedHash) {
+            LittleFS.remove(PROGRAM_TMP_PATH);
+            errOut = "tmp_verify_hash";
+            return false;
+        }
+
+        bool renamed = LittleFS.rename(PROGRAM_TMP_PATH, PROGRAM_PATH);
+        if (!renamed && LittleFS.exists(PROGRAM_PATH)) {
+            LittleFS.remove(PROGRAM_PATH);
+            renamed = LittleFS.rename(PROGRAM_TMP_PATH, PROGRAM_PATH);
+        }
+        if (!renamed) {
+            LittleFS.remove(PROGRAM_TMP_PATH);
+            errOut = "rename_failed";
+            return false;
+        }
+
+        File fin = LittleFS.open(PROGRAM_PATH, "r");
+        if (!fin || fin.size() != len) {
+            if (fin) fin.close();
+            errOut = "final_stat_failed";
+            return false;
+        }
+        fin.close();
+
+        savedProgBytes = len;
+        formatHash32(expectedHash, savedProgHash);
+        progSaved = true;
+        updateFsStats();
+        return true;
+    }
+
+    // Fallback awaryjny do NVS wyłącznie gdy LittleFS nie jest zamontowany.
+    if (len > MAX_NVS_FALLBACK_BYTES) {
+        errOut = "littlefs_unavailable_too_big_for_nvs";
+        return false;
+    }
+    if (!prefs.begin("atom", false)) {
+        errOut = "littlefs_and_nvs_unavailable";
+        return false;
+    }
+    size_t written = prefs.putString("prog", body);
+    String verify = prefs.getString("prog", "");
+    cachedNvsFree = prefs.freeEntries();
+    prefs.end();
+    if (written != len || verify.length() != len || verify != body) {
+        if (verify.length() > 0) {
+            savedProgBytes = verify.length();
+            formatHash32(fnv1a32((const uint8_t *)verify.c_str(), verify.length()), savedProgHash);
+        }
+        errOut = "nvs_no_space";
+        return false;
+    }
+    savedProgBytes = len;
+    formatHash32(expectedHash, savedProgHash);
+    progSaved = true;
     return true;
 }
 
 void loadStoredOrDemo() {
-    if (!prefs.begin("atom", true)) {
-        loadProgramText(DEMO_JSON);
-        noteSys("LOAD demo reason=nvs_open_err", false);
-        Serial.println("Program demo: blad otwarcia NVS");
-        return;
-    }
-    String saved = prefs.getString("prog", "");
-    size_t freeEnt = prefs.freeEntries();
-    prefs.end();
-    cachedNvsFree = freeEnt;
-    if (saved.length() == 0) {
-        loadProgramText(DEMO_JSON);
-        noteSysf(false, "LOAD demo reason=nvs_empty nvs_free=%u", (unsigned)freeEnt);
-        Serial.println("Program demo: zielona kropka, przycisk Atoma -> czerwone serce");
-        return;
-    }
-    char errReason[40] = "";
-    if (loadProgramText(saved.c_str(), errReason, sizeof(errReason))) {
-        unsigned loopsCount = (unsigned)program["loops"].as<JsonArray>().size();
-        noteSysf(false, "LOAD saved len=%u loops=%u nvs_free=%u",
-                 (unsigned)saved.length(), loopsCount, (unsigned)freeEnt);
-        Serial.printf("Program z pamieci, %u B\n%s\n", (unsigned)saved.length(), saved.c_str());
-        return;
-    }
-    loadProgramText(DEMO_JSON);
-    noteSysf(false, "LOAD demo reason=corrupt len=%u err=%s",
-             (unsigned)saved.length(), errReason[0] ? errReason : "invalid");
-    Serial.println("Program demo (uszkodzony zapis NVS)");
-}
+    if (editorOk) {
+        String saved;
+        if (readFileToString(PROGRAM_PATH, saved) && loadProgramText(saved.c_str())) {
+            if (LittleFS.exists(PROGRAM_TMP_PATH)) {
+                LittleFS.remove(PROGRAM_TMP_PATH);
+            }
+            uint32_t h = fnv1a32((const uint8_t *)saved.c_str(), saved.length());
+            ramProgBytes = savedProgBytes = saved.length();
+            formatHash32(h, ramProgHash);
+            strcpy(savedProgHash, ramProgHash);
+            progSaved = true;
+            clearLegacyNvsProgram();
+            updateFsStats();
+            unsigned loopsCount = (unsigned)robot.program["loops"].as<JsonArray>().size();
+            noteSysf(false, "LOAD saved fs len=%u loops=%u hash=%s",
+                     (unsigned)saved.length(), loopsCount, ramProgHash);
+            Serial.printf("Program z LittleFS, %u B (%s)\n%s\n",
+                          (unsigned)saved.length(), ramProgHash, saved.c_str());
+            return;
+        }
 
-bool saveProgram(const String &body, size_t *outFree = nullptr, size_t *outWritten = nullptr) {
-    if (!prefs.begin("atom", false)) {
-        if (outFree) *outFree = cachedNvsFree;
-        if (outWritten) *outWritten = 0;
-        return false;
-    }
-    size_t written = prefs.putString("prog", body);
-    if (written != body.length()) {
-        String prev = prefs.getString("prog", "");
-        prefs.remove("prog");
-        written = prefs.putString("prog", body);
-        if (written != body.length() && prev.length() > 0) {
-            // Nie zostawiaj pustego NVS po nieudanym nadpisaniu zbyt dużym programem.
-            prefs.putString("prog", prev);
+        // Odzyskanie z /program.tmp, jeśli zasilanie padło w trakcie podmiany pliku.
+        if (LittleFS.exists(PROGRAM_TMP_PATH)) {
+            if (readFileToString(PROGRAM_TMP_PATH, saved) && loadProgramText(saved.c_str())) {
+                bool renamed = LittleFS.rename(PROGRAM_TMP_PATH, PROGRAM_PATH);
+                if (!renamed && LittleFS.exists(PROGRAM_PATH)) {
+                    LittleFS.remove(PROGRAM_PATH);
+                    renamed = LittleFS.rename(PROGRAM_TMP_PATH, PROGRAM_PATH);
+                }
+                uint32_t h = fnv1a32((const uint8_t *)saved.c_str(), saved.length());
+                ramProgBytes = saved.length();
+                formatHash32(h, ramProgHash);
+                if (renamed) {
+                    savedProgBytes = saved.length();
+                    strcpy(savedProgHash, ramProgHash);
+                    progSaved = true;
+                    clearLegacyNvsProgram();
+                    noteSysf(false, "LOAD recovered tmp->fs len=%u hash=%s",
+                             (unsigned)saved.length(), ramProgHash);
+                } else {
+                    savedProgBytes = 0;
+                    savedProgHash[0] = '\0';
+                    progSaved = false;
+                    noteSysf(false, "LOAD tmp rename_fail len=%u hash=%s",
+                             (unsigned)saved.length(), ramProgHash);
+                }
+                updateFsStats();
+                Serial.printf("Program odzyskany z tmp, %u B (%s)\n", (unsigned)saved.length(), ramProgHash);
+                return;
+            }
+            LittleFS.remove(PROGRAM_TMP_PATH);
         }
     }
-    size_t freeEnt = prefs.freeEntries();
-    prefs.end();
-    cachedNvsFree = freeEnt;
-    if (outFree) *outFree = freeEnt;
-    if (outWritten) *outWritten = written;
-    return body.length() > 0 && written == body.length();
+
+    // Kompatybilność wsteczna i migracja ze starego klucza NVS ("atom"/"prog").
+    String legacy;
+    if (prefs.begin("atom", true)) {
+        if (prefs.isKey("prog")) {
+            legacy = prefs.getString("prog", "");
+        }
+        cachedNvsFree = prefs.freeEntries();
+        prefs.end();
+    }
+    if (legacy.length() > 0 && loadProgramText(legacy.c_str())) {
+        uint32_t h = fnv1a32((const uint8_t *)legacy.c_str(), legacy.length());
+        ramProgBytes = legacy.length();
+        formatHash32(h, ramProgHash);
+        if (editorOk) {
+            String migErr;
+            if (saveProgram(legacy, migErr)) {
+                clearLegacyNvsProgram();
+                noteSysf(false, "LOAD migrated nvs->fs len=%u hash=%s",
+                         (unsigned)legacy.length(), ramProgHash);
+                Serial.printf("Zmigrowano program z NVS do LittleFS (%u B, %s) i zwolniono NVS\n",
+                              (unsigned)legacy.length(), ramProgHash);
+            } else {
+                savedProgBytes = legacy.length();
+                strcpy(savedProgHash, ramProgHash);
+                progSaved = true;
+                noteSysf(false, "LOAD nvs migrate_err=%s len=%u",
+                         migErr.c_str(), (unsigned)legacy.length());
+                Serial.printf("UWAGA: migracja NVS->LittleFS nieudana (%s), zostawiono w NVS\n", migErr.c_str());
+            }
+        } else {
+            savedProgBytes = legacy.length();
+            strcpy(savedProgHash, ramProgHash);
+            progSaved = true;
+            noteSysf(false, "LOAD nvs no_fs len=%u hash=%s",
+                     (unsigned)legacy.length(), ramProgHash);
+            Serial.printf("Program z NVS (brak LittleFS), %u B (%s)\n", (unsigned)legacy.length(), ramProgHash);
+        }
+        return;
+    }
+
+    const char *demoReason = (!editorOk) ? "no_fs" : (LittleFS.exists(PROGRAM_PATH) ? "corrupt_fs" : "empty");
+    loadProgramText(DEMO_JSON);
+    String compact;
+    serializeJson(robot.program, compact);
+    ramProgBytes = compact.length();
+    formatHash32(fnv1a32((const uint8_t *)compact.c_str(), compact.length()), ramProgHash);
+    savedProgBytes = 0;
+    savedProgHash[0] = '\0';
+    progSaved = false;
+    noteSysf(false, "LOAD demo reason=%s fs_free=%u nvs_free=%u",
+             demoReason, (unsigned)cachedFsFree, (unsigned)cachedNvsFree);
+    Serial.println("Program demo: zielona kropka, przycisk Atoma -> czerwone serce");
 }
 
 bool powerHintUsbSwitchOff();
@@ -1006,12 +967,15 @@ void handleStatus() {
         uint8_t raw = (uint8_t)padSnap.battery;
         if (raw > 0) snprintf(padBat, sizeof(padBat), "%u", (unsigned)((raw - 1) * 100 / 254));
     }
-    char body[560];
+    char body[768];
     snprintf(body, sizeof(body),
              "{\"pad\":%s,\"model\":%s%s%s,\"padBattery\":%s,\"voltage\":%s,\"current\":%s,\"charging\":%s,"
              "\"switchHint\":%s,\"motion\":%s,\"imu\":%s,"
              "\"tilt\":[%.1f,%.1f,%.1f],\"ssid\":\"Atom-Studio\",\"ip\":%s%s%s,"
-             "\"boot\":%lu,\"nvsFree\":%u,\"fsFree\":%u}",
+             "\"boot\":%lu,\"nvsFree\":%u,"
+             "\"fsOk\":%s,\"fsTotal\":%u,\"fsFree\":%u,"
+             "\"progSaved\":%s,\"progBytes\":%u,\"progHash\":%s%s%s,"
+             "\"savedBytes\":%u,\"savedHash\":%s%s%s}",
              padConnected() ? "true" : "false",
              model[0] ? "\"" : "",
              model[0] ? model : "null",
@@ -1029,56 +993,362 @@ void handleStatus() {
              ip[0] ? "\"" : "",
              (unsigned long)bootCount,
              (unsigned)cachedNvsFree,
-             (unsigned)cachedFsFree);
+             editorOk ? "true" : "false",
+             (unsigned)cachedFsTotal,
+             (unsigned)cachedFsFree,
+             progSaved ? "true" : "false",
+             (unsigned)ramProgBytes,
+             ramProgHash[0] ? "\"" : "",
+             ramProgHash[0] ? ramProgHash : "null",
+             ramProgHash[0] ? "\"" : "",
+             (unsigned)savedProgBytes,
+             savedProgHash[0] ? "\"" : "",
+             savedProgHash[0] ? savedProgHash : "null",
+             savedProgHash[0] ? "\"" : "");
     sendJson(200, body);
 }
 
+static String uploadRawBody;
+static File uploadTmpFile;
+static bool uploadStreamingToFs = false;
+static bool uploadFsWriteErr = false;
+static size_t uploadRawTotal = 0;
+static size_t uploadRawWritten = 0;
+static uint32_t uploadStreamHash = 2166136261u;
+static bool uploadRawTooBig = false;
+static bool uploadRawAllocFail = false;
+static bool uploadRawAborted = false;
+
+void handleUploadRaw() {
+    HTTPRaw &raw = server.raw();
+    if (raw.status == RAW_START) {
+        if (uploadTmpFile) uploadTmpFile.close();
+        uploadRawBody = String();
+        uploadStreamingToFs = false;
+        uploadFsWriteErr = false;
+        uploadRawTotal = 0;
+        uploadRawWritten = 0;
+        uploadStreamHash = 2166136261u;
+        uploadRawTooBig = false;
+        uploadRawAllocFail = false;
+        uploadRawAborted = false;
+
+        int cl = server.clientContentLength();
+        if (cl > (int)MAX_PROGRAM_BYTES) {
+            uploadRawTooBig = true;
+            return;
+        }
+        if (editorOk && cl > 0) {
+            updateFsStats();
+            if (cachedFsFree >= (size_t)cl + MIN_FS_MARGIN_BYTES) {
+                if (LittleFS.exists(PROGRAM_TMP_PATH)) {
+                    LittleFS.remove(PROGRAM_TMP_PATH);
+                }
+                uploadTmpFile = LittleFS.open(PROGRAM_TMP_PATH, "w");
+                if (uploadTmpFile) {
+                    uploadStreamingToFs = true;
+                    return;
+                }
+            }
+        }
+        if (cl > 0) {
+            if (!uploadRawBody.reserve((size_t)cl + 1)) {
+                uploadRawAllocFail = true;
+            }
+        }
+    } else if (raw.status == RAW_WRITE) {
+        uploadRawTotal += raw.currentSize;
+        if (uploadRawTotal > MAX_PROGRAM_BYTES) {
+            uploadRawTooBig = true;
+            uploadRawBody = String();
+            if (uploadTmpFile) {
+                uploadTmpFile.close();
+                LittleFS.remove(PROGRAM_TMP_PATH);
+            }
+            uploadStreamingToFs = false;
+            return;
+        }
+        if (uploadStreamingToFs) {
+            if (!uploadFsWriteErr && raw.currentSize > 0) {
+                for (size_t i = 0; i < raw.currentSize; i++) {
+                    uploadStreamHash ^= raw.buf[i];
+                    uploadStreamHash *= 16777619u;
+                }
+                size_t w = uploadTmpFile.write(raw.buf, raw.currentSize);
+                uploadRawWritten += w;
+                if (w != raw.currentSize) {
+                    uploadFsWriteErr = true;
+                    uploadTmpFile.close();
+                    LittleFS.remove(PROGRAM_TMP_PATH);
+                }
+            }
+            return;
+        }
+        if (!uploadRawTooBig && !uploadRawAllocFail && raw.currentSize > 0) {
+            if (!uploadRawBody.concat(raw.buf, (unsigned int)raw.currentSize)) {
+                uploadRawAllocFail = true;
+                uploadRawBody = String();
+            }
+        }
+    } else if (raw.status == RAW_END) {
+        if (uploadTmpFile) {
+            uploadTmpFile.flush();
+            uploadTmpFile.close();
+        }
+    } else if (raw.status == RAW_ABORTED) {
+        if (uploadTmpFile) {
+            uploadTmpFile.close();
+            LittleFS.remove(PROGRAM_TMP_PATH);
+        }
+        uploadStreamingToFs = false;
+        uploadRawAborted = true;
+        uploadRawBody = String();
+    }
+}
+
 void handleUpload() {
-    if (!server.hasArg("plain")) {
-        noteSys("UPLOAD err=empty", true);
-        sendJson(400, "{\"ok\":false,\"error\":\"empty\"}");
+    if (uploadTmpFile) {
+        uploadTmpFile.flush();
+        uploadTmpFile.close();
+    }
+    if (uploadRawAborted) {
+        uploadRawBody = String();
+        if (uploadStreamingToFs) LittleFS.remove(PROGRAM_TMP_PATH);
+        uploadStreamingToFs = false;
+        noteSys("UPLOAD err=aborted", true);
+        sendJson(400, "{\"ok\":false,\"runningInRam\":false,\"saved\":false,\"error\":\"aborted\"}");
         return;
     }
-    String body = server.arg("plain");
+    if (uploadRawTooBig) {
+        uploadRawBody = String();
+        if (uploadStreamingToFs) LittleFS.remove(PROGRAM_TMP_PATH);
+        uploadStreamingToFs = false;
+        noteSysf(true, "UPLOAD err=too_big len=%u", (unsigned)uploadRawTotal);
+        char resp[144];
+        snprintf(resp, sizeof(resp),
+                 "{\"ok\":false,\"runningInRam\":false,\"saved\":false,\"error\":\"too_big\",\"bytes\":%u,\"maxBytes\":%u}",
+                 (unsigned)uploadRawTotal, (unsigned)MAX_PROGRAM_BYTES);
+        sendJson(413, resp);
+        return;
+    }
+
+    if (uploadStreamingToFs) {
+        uploadStreamingToFs = false;
+        if (uploadRawTotal == 0) {
+            LittleFS.remove(PROGRAM_TMP_PATH);
+            noteSys("UPLOAD err=empty", true);
+            sendJson(400, "{\"ok\":false,\"runningInRam\":false,\"saved\":false,\"error\":\"empty\"}");
+            return;
+        }
+        if (uploadFsWriteErr || uploadRawWritten != uploadRawTotal) {
+            LittleFS.remove(PROGRAM_TMP_PATH);
+            updateFsStats();
+            const char *errCode = (cachedFsFree < uploadRawTotal + MIN_FS_MARGIN_BYTES) ? "no_space" : "tmp_write_incomplete";
+            int st = (!strcmp(errCode, "no_space")) ? 507 : 500;
+            noteSysf(true, "SAVE_ERR %s len=%u fs_free=%u", errCode, (unsigned)uploadRawTotal, (unsigned)cachedFsFree);
+            char resp[192];
+            snprintf(resp, sizeof(resp),
+                     "{\"ok\":false,\"runningInRam\":false,\"saved\":false,\"error\":\"%s\",\"bytes\":%u,\"fsFree\":%u}",
+                     errCode, (unsigned)uploadRawTotal, (unsigned)cachedFsFree);
+            sendJson(st, resp);
+            return;
+        }
+
+        // Krok A: Weryfikacja rozmiaru, hasha i flagi IMU z /program.tmp przez okno na stosie.
+        File check = LittleFS.open(PROGRAM_TMP_PATH, "r");
+        if (!check || check.size() != uploadRawTotal) {
+            if (check) check.close();
+            LittleFS.remove(PROGRAM_TMP_PATH);
+            noteSysf(true, "SAVE_ERR tmp_verify_size len=%u", (unsigned)uploadRawTotal);
+            sendJson(500, "{\"ok\":false,\"runningInRam\":false,\"saved\":false,\"error\":\"tmp_verify_size\"}");
+            return;
+        }
+        uint8_t buf[256];
+        char window[256 + 8];
+        size_t overlap = 0;
+        size_t totalRead = 0;
+        uint32_t readHash = 2166136261u;
+        bool nextUsesImu = false;
+        while (totalRead < uploadRawTotal) {
+            size_t chunk = uploadRawTotal - totalRead;
+            if (chunk > sizeof(buf)) chunk = sizeof(buf);
+            size_t got = check.read(buf, chunk);
+            if (got == 0) break;
+            for (size_t i = 0; i < got; i++) {
+                readHash ^= buf[i];
+                readHash *= 16777619u;
+            }
+            memcpy(window + overlap, buf, got);
+            window[overlap + got] = '\0';
+            if (!nextUsesImu && (strstr(window, "\"tilt\"") || strstr(window, "\"gyro\""))) {
+                nextUsesImu = true;
+            }
+            size_t combined = overlap + got;
+            overlap = combined >= 7 ? 7 : combined;
+            memmove(window, window + combined - overlap, overlap);
+            totalRead += got;
+        }
+        check.close();
+        if (totalRead != uploadRawTotal || readHash != uploadStreamHash) {
+            LittleFS.remove(PROGRAM_TMP_PATH);
+            noteSysf(true, "SAVE_ERR tmp_verify_hash len=%u", (unsigned)uploadRawTotal);
+            sendJson(500, "{\"ok\":false,\"runningInRam\":false,\"saved\":false,\"error\":\"tmp_verify_hash\"}");
+            return;
+        }
+
+        // Krok B: Zwolnij stary AST przed parsowaniem z pliku, z pełnym rollbackiem w razie błędu.
+        robot.program.clear();
+        File jf = LittleFS.open(PROGRAM_TMP_PATH, "r");
+        DeserializationError err = jf ? deserializeJson(robot.program, jf) : DeserializationError::InvalidInput;
+        if (jf) jf.close();
+        if (err || !robot.program["loops"].is<JsonArray>()) {
+            Serial.printf("JSON odrzucony: %s\n", err.c_str());
+            LittleFS.remove(PROGRAM_TMP_PATH);
+            restorePreviousProgram();
+            if (err == DeserializationError::NoMemory) {
+                noteSysf(true, "UPLOAD err=too_big_ram len=%u", (unsigned)uploadRawTotal);
+                char resp[144];
+                snprintf(resp, sizeof(resp),
+                         "{\"ok\":false,\"runningInRam\":false,\"saved\":false,\"error\":\"too_big\",\"bytes\":%u,\"maxBytes\":%u}",
+                         (unsigned)uploadRawTotal, (unsigned)MAX_PROGRAM_BYTES);
+                sendJson(413, resp);
+            } else {
+                noteSysf(true, "UPLOAD err=bad_json len=%u reason=%s",
+                         (unsigned)uploadRawTotal, err ? err.c_str() : "no_loops");
+                sendJson(400, "{\"ok\":false,\"runningInRam\":false,\"saved\":false,\"error\":\"json\"}");
+            }
+            return;
+        }
+
+        // Krok C: Aktywacja programu w RAM i atomowa podmiana /program.tmp -> /program.json.
+        runtimeActivateLoadedProgram(robot, nextUsesImu, motionHooks());
+        ramProgBytes = uploadRawTotal;
+        formatHash32(uploadStreamHash, ramProgHash);
+
+        bool renamed = LittleFS.rename(PROGRAM_TMP_PATH, PROGRAM_PATH);
+        if (!renamed && LittleFS.exists(PROGRAM_PATH)) {
+            LittleFS.remove(PROGRAM_PATH);
+            renamed = LittleFS.rename(PROGRAM_TMP_PATH, PROGRAM_PATH);
+        }
+        bool finalOk = false;
+        if (renamed) {
+            File fin = LittleFS.open(PROGRAM_PATH, "r");
+            if (fin && fin.size() == uploadRawTotal) finalOk = true;
+            if (fin) fin.close();
+        } else {
+            LittleFS.remove(PROGRAM_TMP_PATH);
+        }
+
+        char resp[256];
+        if (finalOk) {
+            savedProgBytes = uploadRawTotal;
+            strcpy(savedProgHash, ramProgHash);
+            progSaved = true;
+            updateFsStats();
+            noteSysf(false, "UPLOAD ok len=%u hash=%s", (unsigned)ramProgBytes, ramProgHash);
+            noteSysf(true, "SAVE_OK len=%u fs_free=%u", (unsigned)ramProgBytes, (unsigned)cachedFsFree);
+            Serial.printf("Program wgrany i zapisany, %u B (%s)\n", (unsigned)ramProgBytes, ramProgHash);
+            snprintf(resp, sizeof(resp),
+                     "{\"ok\":true,\"runningInRam\":true,\"saved\":true,\"bytes\":%u,\"hash\":\"%s\",\"fsFree\":%u}",
+                     (unsigned)ramProgBytes, ramProgHash, (unsigned)cachedFsFree);
+            sendJson(200, resp);
+            return;
+        }
+
+        progSaved = false;
+        updateFsStats();
+        noteSysf(true, "SAVE_ERR rename_failed len=%u fs_free=%u",
+                 (unsigned)ramProgBytes, (unsigned)cachedFsFree);
+        Serial.printf("BLAD zapisu programu (%u B, %s): rename_failed\n",
+                      (unsigned)ramProgBytes, ramProgHash);
+        snprintf(resp, sizeof(resp),
+                 "{\"ok\":false,\"runningInRam\":true,\"saved\":false,\"error\":\"rename_failed\",\"bytes\":%u,\"hash\":\"%s\",\"fsFree\":%u}",
+                 (unsigned)ramProgBytes, ramProgHash, (unsigned)cachedFsFree);
+        sendJson(500, resp);
+        return;
+    }
+
+    if (uploadRawAllocFail) {
+        uploadRawBody = String();
+        noteSys("UPLOAD err=ram_full", true);
+        sendJson(507, "{\"ok\":false,\"runningInRam\":false,\"saved\":false,\"error\":\"ram_full\"}");
+        return;
+    }
+
+    String body = std::move(uploadRawBody);
+    uploadRawBody = String();
+    if (body.length() == 0 && uploadRawTotal == 0 && server.hasArg("plain")) {
+        body = server.arg("plain");
+    }
     if (body.length() == 0) {
         noteSys("UPLOAD err=empty", true);
-        sendJson(400, "{\"ok\":false,\"error\":\"empty\"}");
+        sendJson(400, "{\"ok\":false,\"runningInRam\":false,\"saved\":false,\"error\":\"empty\"}");
         return;
     }
-    if (body.length() > 12000) {
+    if (body.length() > MAX_PROGRAM_BYTES) {
         noteSysf(true, "UPLOAD err=too_big len=%u", (unsigned)body.length());
-        sendJson(413, "{\"ok\":false,\"error\":\"too_big\"}");
+        char resp[144];
+        snprintf(resp, sizeof(resp),
+                 "{\"ok\":false,\"runningInRam\":false,\"saved\":false,\"error\":\"too_big\",\"bytes\":%u,\"maxBytes\":%u}",
+                 (unsigned)body.length(), (unsigned)MAX_PROGRAM_BYTES);
+        sendJson(413, resp);
         return;
     }
-    JsonDocument next;
-    char errReason[40] = "";
-    if (!parseProgramJson(body.c_str(), next, errReason, sizeof(errReason))) {
-        noteSysf(true, "UPLOAD err=bad_json len=%u reason=%s",
-                 (unsigned)body.length(), errReason[0] ? errReason : "invalid");
-        sendJson(400, "{\"ok\":false,\"error\":\"json\"}");
+    bool noMem = false;
+    if (!loadProgramText(body.c_str(), &noMem)) {
+        if (noMem) {
+            noteSysf(true, "UPLOAD err=too_big_ram len=%u", (unsigned)body.length());
+            char resp[144];
+            snprintf(resp, sizeof(resp),
+                     "{\"ok\":false,\"runningInRam\":false,\"saved\":false,\"error\":\"too_big\",\"bytes\":%u,\"maxBytes\":%u}",
+                     (unsigned)body.length(), (unsigned)MAX_PROGRAM_BYTES);
+            sendJson(413, resp);
+        } else {
+            noteSysf(true, "UPLOAD err=bad_json len=%u", (unsigned)body.length());
+            sendJson(400, "{\"ok\":false,\"runningInRam\":false,\"saved\":false,\"error\":\"json\"}");
+        }
         return;
     }
-    unsigned loopsCount = (unsigned)next["loops"].as<JsonArray>().size();
-    size_t freeEnt = 0;
-    size_t written = 0;
-    if (!saveProgram(body, &freeEnt, &written)) {
-        noteSysf(false, "UPLOAD err=save_failed len=%u loops=%u",
-                 (unsigned)body.length(), loopsCount);
-        noteSysf(true, "SAVE_ERR len=%u written=%u nvs_free=%u",
-                 (unsigned)body.length(), (unsigned)written, (unsigned)freeEnt);
-        sendJson(507, "{\"ok\":false,\"error\":\"save_failed\"}");
+
+    ramProgBytes = body.length();
+    formatHash32(fnv1a32((const uint8_t *)body.c_str(), body.length()), ramProgHash);
+
+    String saveErr;
+    bool saved = saveProgram(body, saveErr);
+    char resp[256];
+    if (saved) {
+        noteSysf(false, "UPLOAD ok len=%u hash=%s", (unsigned)ramProgBytes, ramProgHash);
+        noteSysf(true, "SAVE_OK len=%u fs_free=%u nvs_free=%u",
+                 (unsigned)ramProgBytes, (unsigned)cachedFsFree, (unsigned)cachedNvsFree);
+        Serial.printf("Program wgrany i zapisany, %u B (%s)\n", (unsigned)ramProgBytes, ramProgHash);
+        snprintf(resp, sizeof(resp),
+                 "{\"ok\":true,\"runningInRam\":true,\"saved\":true,\"bytes\":%u,\"hash\":\"%s\",\"fsFree\":%u}",
+                 (unsigned)ramProgBytes, ramProgHash, (unsigned)cachedFsFree);
+        sendJson(200, resp);
         return;
     }
-    activateProgram(next, body.c_str());
-    noteSysf(false, "UPLOAD ok len=%u loops=%u", (unsigned)body.length(), loopsCount);
-    noteSysf(true, "SAVE_OK len=%u nvs_free=%u", (unsigned)body.length(), (unsigned)freeEnt);
-    Serial.printf("Program wgrany, %u B\n", (unsigned)body.length());
-    sendJson(200, "{\"ok\":true}");
+
+    progSaved = (savedProgHash[0] != '\0' && savedProgBytes == ramProgBytes && strcmp(savedProgHash, ramProgHash) == 0);
+    noteSysf(true, "SAVE_ERR %s len=%u fs_free=%u",
+             saveErr.c_str(), (unsigned)ramProgBytes, (unsigned)cachedFsFree);
+    Serial.printf("BLAD zapisu programu (%u B, %s): %s\n",
+                  (unsigned)ramProgBytes, ramProgHash, saveErr.c_str());
+    int status = (saveErr == "no_space" || saveErr == "nvs_no_space" || saveErr == "littlefs_unavailable_too_big_for_nvs")
+                     ? 507
+                     : 500;
+    snprintf(resp, sizeof(resp),
+             "{\"ok\":false,\"runningInRam\":true,\"saved\":false,\"error\":\"%s\",\"bytes\":%u,\"hash\":\"%s\",\"fsFree\":%u}",
+             saveErr.c_str(), (unsigned)ramProgBytes, ramProgHash, (unsigned)cachedFsFree);
+    sendJson(status, resp);
 }
 
 void handleProgram() {
     String body;
-    serializeJson(program, body);
+    if (progSaved && editorOk && LittleFS.exists(PROGRAM_PATH) && readFileToString(PROGRAM_PATH, body)) {
+        sendJson(200, body);
+        return;
+    }
+    serializeJson(robot.program, body);
     if (!body.length()) body = "{\"loops\":[]}";
     sendJson(200, body);
 }
@@ -1158,7 +1428,7 @@ void drawUsbSwitchOffHint() {
         if (px[i]) matrix.setPixelColor(i, c);
     }
     matrix.show();
-    matrixDirty = false;
+    robot.matrixDirty = false;
 }
 
 void pollButton() {
@@ -1307,6 +1577,7 @@ void setup() {
     cachedNvsFree = nvsFree;
 
     editorOk = LittleFS.begin(false);
+    updateFsStats();
     Serial.println(editorOk ? "Edytor jest w pamieci Atoma" : "Brak edytora w pamieci Atoma");
     loadLog();
     dumpLog();
@@ -1314,18 +1585,15 @@ void setup() {
     noteSysf(false, "BOOT #%lu rst=%s(%d) hw=%d/%d/%d",
              (unsigned long)bootCount, resetReasonName(rst), (int)rst,
              motionOk ? 1 : 0, inaOk ? 1 : 0, imuOk ? 1 : 0);
-    size_t fsTotal = editorOk ? LittleFS.totalBytes() : 0;
-    size_t fsFree = getFsFreeBytes();
-    cachedFsFree = fsFree;
     noteSysf(false, "FS ok=%d free=%u/%u nvs_free=%u",
-             editorOk ? 1 : 0, (unsigned)fsFree, (unsigned)fsTotal, (unsigned)nvsFree);
+             editorOk ? 1 : 0, (unsigned)cachedFsFree, (unsigned)cachedFsTotal, (unsigned)nvsFree);
     if (!WIFI_NETWORK_COUNT) {
         noteSysf(false, "WIFI ap %s", WiFi.softAPIP().toString().c_str());
     }
 
     server.on("/api/status", HTTP_GET, handleStatus);
     server.on("/api/status", HTTP_OPTIONS, handleOptions);
-    server.on("/api/upload", HTTP_POST, handleUpload);
+    server.on("/api/upload", HTTP_POST, handleUpload, handleUploadRaw);
     server.on("/api/upload", HTTP_OPTIONS, handleOptions);
     server.on("/api/program", HTTP_GET, handleProgram);
     server.on("/api/program", HTTP_OPTIONS, handleOptions);
@@ -1410,7 +1678,7 @@ void loop() {
     unsigned long frameMs = padSnap.connected ? 5 : 10;
     if (now - lastTick >= frameMs) {
         lastTick = now;
-        if (programUsesImu) pollImu();
+        if (robot.programUsesImu) pollImu();
         // Hint USB+OFF tylko bez pada (matrix.show psuje BT).
         if (now >= matrixHoldUntil) {
             bool hint = !padSnap.connected && powerHintUsbSwitchOff();
@@ -1425,7 +1693,7 @@ void loop() {
                     showingUsbOffX = false;
                     matrix.clear();
                     matrix.show();
-                    matrixDirty = true;
+                    robot.matrixDirty = true;
                 }
                 unsigned long us = micros();
                 if (lastProgramUs) {
@@ -1488,8 +1756,8 @@ void loop() {
                       padSnap.axis[1],
                       btnStable[0] ? 1 : 0,
                       padSnap.battery,
-                      lastMotorLog[0],
-                      sentServo[0] < 0 ? -1 : sentServo[0],
+                      robot.lastMotorLog[0],
+                      robot.sentServo[0] < 0 ? -1 : robot.sentServo[0],
                       glitches,
                       tiltDeg[0], tiltDeg[1], gyroDps[1],
                       WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString().c_str() : "szukam");

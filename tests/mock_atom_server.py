@@ -31,6 +31,14 @@ DEFAULT_PROGRAM: dict[str, Any] = {
     ]
 }
 
+def fnv1a_hex(data: bytes) -> str:
+    h = 0x811C9DC5
+    for b in data:
+        h ^= b
+        h = (h * 0x01000193) & 0xFFFFFFFF
+    return f"{h:08x}"
+
+
 DEFAULT_STATUS: dict[str, Any] = {
     "pad": False,
     "model": None,
@@ -46,7 +54,10 @@ DEFAULT_STATUS: dict[str, Any] = {
     "ip": "192.168.1.50",
     "boot": 7,
     "nvsFree": 580,
+    "fsOk": True,
+    "fsTotal": 1441792,
     "fsFree": 350000,
+    "progSaved": True,
 }
 
 
@@ -139,6 +150,20 @@ class MockAtomHandler(http.server.BaseHTTPRequestHandler):
             with self.atom_state.lock:
                 mode = self.atom_state.status_mode
                 payload = copy.deepcopy(self.atom_state.status_payload)
+                compact = json.dumps(
+                    self.atom_state.program_payload,
+                    separators=(",", ":"),
+                    ensure_ascii=False,
+                ).encode("utf-8")
+                prog_hash = fnv1a_hex(compact)
+                payload.setdefault("progBytes", len(compact))
+                payload.setdefault("progHash", prog_hash)
+                if payload.get("progSaved", True):
+                    payload.setdefault("savedBytes", len(compact))
+                    payload.setdefault("savedHash", prog_hash)
+                else:
+                    payload.setdefault("savedBytes", 0)
+                    payload.setdefault("savedHash", None)
             if mode == "drop":
                 self._drop_socket()
                 return
@@ -229,43 +254,93 @@ class MockAtomHandler(http.server.BaseHTTPRequestHandler):
             return
         if mode == "err_500":
             with self.atom_state.lock:
-                self.atom_state.system_log_lines.append(f"#7 9001 SAVE_ERR len={len(raw)} err=http500")
-            self._send_json(500, {"ok": False, "error": "internal"})
+                self.atom_state.system_log_lines.append(f"#7 9001 SAVE_ERR rename_failed len={len(raw)}")
+            self._send_json(
+                500,
+                {
+                    "ok": False,
+                    "runningInRam": True,
+                    "saved": False,
+                    "error": "rename_failed",
+                    "bytes": len(raw),
+                    "fsFree": 350000,
+                },
+            )
             return
         if mode == "err_507":
             with self.atom_state.lock:
-                self.atom_state.system_log_lines.append(f"#7 9002 UPLOAD err=save_failed len={len(raw)}")
-                self.atom_state.system_log_lines.append(f"#7 9003 SAVE_ERR len={len(raw)} written=0 nvs_free=0")
-            self._send_json(507, {"ok": False, "error": "save_failed"})
+                self.atom_state.system_log_lines.append(f"#7 9002 SAVE_ERR no_space len={len(raw)} fs_free=1024")
+            self._send_json(
+                507,
+                {
+                    "ok": False,
+                    "runningInRam": True,
+                    "saved": False,
+                    "error": "no_space",
+                    "bytes": len(raw),
+                    "fsFree": 1024,
+                },
+            )
             return
         if mode == "err_413":
             with self.atom_state.lock:
                 self.atom_state.system_log_lines.append(f"#7 9004 UPLOAD err=too_big len={len(raw)}")
-            self._send_json(413, {"ok": False, "error": "too_big"})
+            self._send_json(
+                413,
+                {
+                    "ok": False,
+                    "runningInRam": False,
+                    "saved": False,
+                    "error": "too_big",
+                    "bytes": len(raw),
+                    "maxBytes": 12000,
+                },
+            )
             return
 
         if not raw:
             with self.atom_state.lock:
                 self.atom_state.system_log_lines.append("#7 9005 UPLOAD err=empty")
-            self._send_json(400, {"ok": False, "error": "empty"})
+            self._send_json(400, {"ok": False, "runningInRam": False, "saved": False, "error": "empty"})
             return
         if len(raw) > 12000:
             with self.atom_state.lock:
                 self.atom_state.system_log_lines.append(f"#7 9006 UPLOAD err=too_big len={len(raw)}")
-            self._send_json(413, {"ok": False, "error": "too_big"})
+            self._send_json(
+                413,
+                {
+                    "ok": False,
+                    "runningInRam": False,
+                    "saved": False,
+                    "error": "too_big",
+                    "bytes": len(raw),
+                    "maxBytes": 12000,
+                },
+            )
             return
         if not isinstance(parsed_json, dict) or not isinstance(parsed_json.get("loops"), list):
             with self.atom_state.lock:
                 self.atom_state.system_log_lines.append(f"#7 9007 UPLOAD err=bad_json len={len(raw)}")
-            self._send_json(400, {"ok": False, "error": "json"})
+            self._send_json(400, {"ok": False, "runningInRam": False, "saved": False, "error": "json"})
             return
 
+        prog_hash = fnv1a_hex(raw)
         with self.atom_state.lock:
             self.atom_state.program_payload = copy.deepcopy(parsed_json)
             loops_n = len(parsed_json["loops"])
-            self.atom_state.system_log_lines.append(f"#7 9010 UPLOAD ok len={len(raw)} loops={loops_n}")
-            self.atom_state.system_log_lines.append(f"#7 9011 SAVE_OK len={len(raw)} nvs_free=572")
-        self._send_json(200, {"ok": True})
+            self.atom_state.system_log_lines.append(f"#7 9010 UPLOAD ok len={len(raw)} loops={loops_n} hash={prog_hash}")
+            self.atom_state.system_log_lines.append(f"#7 9011 SAVE_OK len={len(raw)} fs_free=349000")
+        self._send_json(
+            200,
+            {
+                "ok": True,
+                "runningInRam": True,
+                "saved": True,
+                "bytes": len(raw),
+                "hash": prog_hash,
+                "fsFree": 349000,
+            },
+        )
 
     def _serve_static(self, raw_path: str) -> None:
         rel = unquote(raw_path.lstrip("/"))

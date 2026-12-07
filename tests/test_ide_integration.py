@@ -381,9 +381,9 @@ class AtomStudioIntegrationTests(unittest.TestCase):
         )
 
         toast_classes = page.locator("#toast").get_attribute("class") or ""
-        self.assertNotIn("error", toast_classes)
-        self.assertNotIn("warn", toast_classes)
-        self.assertEqual(page.locator("#toastTitle").inner_text(), "Program wgrany do Atoma")
+        self.assertNotIn("is-error", toast_classes)
+        self.assertNotIn("is-warn", toast_classes)
+        self.assertIn("Zapisano trwale", page.locator("#toastTitle").inner_text())
         self.assertTrue(page.locator("#uploadBtn").is_disabled())
         self.assertIn("is-clean", page.locator("#uploadBtn").get_attribute("class") or "")
 
@@ -430,36 +430,71 @@ class AtomStudioIntegrationTests(unittest.TestCase):
             "() => document.getElementById('uploadBtnText').textContent === 'WGRAJ DO ROBOTA'"
         )
 
-        # 6A: 507 save_failed (błąd zapisu NVS)
+        # 6A: 507 no_space (błąd zapisu flash)
         with self.server.state.lock:
             self.server.state.upload_mode = "err_507"
         page.click("#uploadBtn")
         page.wait_for_function(
-            "() => document.getElementById('toast').classList.contains('error')"
+            "() => window.__atomLog.entries().some(e => e.cat === 'upload' && e.event === 'err' && e.detail && e.detail.status === 507)"
         )
-        self.assertEqual(page.locator("#toastTitle").inner_text(), "Błąd zapisu na Atomie")
+        self.assertIn("is-error", page.locator("#toast").get_attribute("class") or "")
+        self.assertIn("NIE zapisano", page.locator("#toastTitle").inner_text())
         self.assertFalse(page.locator("#uploadBtn").is_disabled())
-        self.assertEqual(page.locator("#uploadBtnText").inner_text(), "WGRAJ DO ROBOTA")
+        self.assertIn("TYLKO W RAM", page.locator("#uploadBtnText").inner_text())
 
-        # 6B: 500 internal error
+        # 6B: 500 rename_failed
         with self.server.state.lock:
             self.server.state.upload_mode = "err_500"
         page.click("#uploadBtn")
         page.wait_for_function(
             "() => window.__atomLog.entries().some(e => e.cat === 'upload' && e.event === 'err' && e.detail && e.detail.status === 500)"
         )
-        self.assertIn("error", page.locator("#toast").get_attribute("class") or "")
-        self.assertEqual(page.locator("#toastTitle").inner_text(), "Błąd zapisu na Atomie")
+        self.assertIn("is-error", page.locator("#toast").get_attribute("class") or "")
+        self.assertIn("NIE zapisano", page.locator("#toastTitle").inner_text())
         self.assertFalse(page.locator("#uploadBtn").is_disabled())
 
-        # 6C: realny payload > 12000 B w trybie "ok" -> 413 too_big z mocka
+        # 6C: serwerowe 413 too_big
         with self.server.state.lock:
-            self.server.state.upload_mode = "ok"
+            self.server.state.upload_mode = "err_413"
+        page.click("#uploadBtn")
+        page.wait_for_function(
+            "() => window.__atomLog.entries().some(e => e.cat === 'upload' && e.event === 'err' && e.detail && e.detail.status === 413)"
+        )
+        self.assertIn("is-error", page.locator("#toast").get_attribute("class") or "")
+        self.assertIn("Za duży program", page.locator("#toastTitle").inner_text())
+        self.assertFalse(page.locator("#uploadBtn").is_disabled())
+
+        # 6D: Timeout sieci
+        with self.server.state.lock:
+            self.server.state.upload_mode = "timeout"
+            self.server.state.upload_delay_s = 0.8
+        page.evaluate("() => { window.__ATOM_FETCH_TIMEOUT_MS = 250; }")
+        page.click("#uploadBtn")
+        page.wait_for_function(
+            "() => window.__atomLog.entries().some(e => e.cat === 'upload' && e.event === 'err' && e.detail && e.detail.kind === 'timeout')"
+        )
+        self.assertIn("is-error", page.locator("#toast").get_attribute("class") or "")
+        self.assertIn("Brak połączenia", page.locator("#toastTitle").inner_text())
+        self.assertIn("przekroczono czas", page.locator("#toastSub").inner_text())
+        self.assertFalse(page.locator("#uploadBtn").is_disabled())
+
+        # 6E: Zerwanie sieci (drop)
+        with self.server.state.lock:
+            self.server.state.upload_mode = "drop"
+            self.server.state.upload_delay_s = 0.0
+        page.click("#uploadBtn")
+        page.wait_for_function(
+            "() => window.__atomLog.entries().some(e => e.cat === 'upload' && e.event === 'err' && e.detail && e.detail.kind === 'network')"
+        )
+        self.assertIn("is-error", page.locator("#toast").get_attribute("class") or "")
+        self.assertIn("Brak połączenia", page.locator("#toastTitle").inner_text())
+        self.assertFalse(page.locator("#uploadBtn").is_disabled())
+
+        # 6F: Lokalna blokada payloadu > 12000 B w IDE
         page.evaluate(
             """() => {
               const ws = Blockly.getMainWorkspace();
               const mat = ws.getAllBlocks(false).find(b => b.type === 'atom_matrix_icon');
-              // Dodajemy ~260 klocków matrycy, żeby JSON przekroczył 12 000 B
               let prev = mat;
               Blockly.Events.disable();
               try {
@@ -479,38 +514,11 @@ class AtomStudioIntegrationTests(unittest.TestCase):
         )
         big_len = page.evaluate("() => JSON.stringify(window.generateRobotPayload()).length")
         self.assertGreater(big_len, 12000)
-
         page.click("#uploadBtn")
         page.wait_for_function(
-            "() => window.__atomLog.entries().some(e => e.cat === 'upload' && e.event === 'err' && e.detail && e.detail.status === 413)"
+            "() => window.__atomLog.entries().some(e => e.cat === 'upload' && e.event === 'err' && e.detail && e.detail.kind === 'too_big')"
         )
-        self.assertIn("error", page.locator("#toast").get_attribute("class") or "")
-        self.assertEqual(page.locator("#toastTitle").inner_text(), "Program za duży")
-        self.assertFalse(page.locator("#uploadBtn").is_disabled())
-
-        # 6D: Timeout sieci
-        with self.server.state.lock:
-            self.server.state.upload_mode = "timeout"
-            self.server.state.upload_delay_s = 0.8
-        page.evaluate("() => { window.__ATOM_FETCH_TIMEOUT_MS = 250; }")
-        page.click("#uploadBtn")
-        page.wait_for_function(
-            "() => window.__atomLog.entries().some(e => e.cat === 'upload' && e.event === 'err' && e.detail && e.detail.kind === 'timeout')"
-        )
-        self.assertIn("error", page.locator("#toast").get_attribute("class") or "")
-        self.assertEqual(page.locator("#toastTitle").inner_text(), "Przekroczono czas połączenia")
-        self.assertFalse(page.locator("#uploadBtn").is_disabled())
-
-        # 6E: Zerwanie sieci (drop)
-        with self.server.state.lock:
-            self.server.state.upload_mode = "drop"
-            self.server.state.upload_delay_s = 0.0
-        page.click("#uploadBtn")
-        page.wait_for_function(
-            "() => window.__atomLog.entries().some(e => e.cat === 'upload' && e.event === 'err' && e.detail && e.detail.kind === 'network')"
-        )
-        self.assertIn("warn", page.locator("#toast").get_attribute("class") or "")
-        self.assertEqual(page.locator("#toastTitle").inner_text(), "Brak połączenia z Atomem")
+        self.assertIn("Za duży program", page.locator("#toastTitle").inner_text())
         self.assertFalse(page.locator("#uploadBtn").is_disabled())
         self.assertEqual(self.page_errors, [])
 
