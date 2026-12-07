@@ -121,7 +121,7 @@ unsigned long btnChangeAt[BTN_COUNT];
 uint16_t btnGlitchN[BTN_COUNT];
 unsigned long btnGlitchLogAt[BTN_COUNT];
 
-void note(const char *msg);
+void logNote(const char *msg);
 void saveLog();
 void updateFsStats();
 
@@ -133,7 +133,7 @@ void noteToRing(const char *msg, bool toSerial) {
     logDirty = true;
 }
 
-void note(const char *msg) {
+void logNote(const char *msg) {
     // Przy padzie zero UART — USB-Serial + monitor z Maca potrafią zjeść timing BT
     // (dziś na baterii bez USB śmigało; przy wpiętym USB były lagi).
     noteToRing(msg, !padSnap.connected);
@@ -420,6 +420,23 @@ bool loadProgramText(const char *text, bool *outNoMemory = nullptr) {
 }
 
 
+void formatPadModel(ControllerPtr ctl, char *out, size_t outSize) {
+    if (!ctl || outSize == 0) return;
+    ControllerProperties props = ctl->getProperties();
+    int model = ctl->getModel();
+    // E4:17:D8 to oficjalny prefiks MAC (OUI) 8BitDo — odróżnia 8BitDo w trybie S od Switch Pro.
+    bool is8BitDoOui = (props.btaddr[0] == 0xE4 && props.btaddr[1] == 0x17 && props.btaddr[2] == 0xD8);
+    if (props.name[0] != '\0' &&
+        (model == Controller::CONTROLLER_TYPE_EightBitdoController || strncmp(props.name, "8BitDo", 6) == 0)) {
+        strncpy(out, props.name, outSize - 1);
+    } else if (model == Controller::CONTROLLER_TYPE_SwitchProController && is8BitDoOui) {
+        strncpy(out, "8BitDo", outSize - 1);
+    } else {
+        strncpy(out, ctl->getModelName().c_str(), outSize - 1);
+    }
+    out[outSize - 1] = '\0';
+}
+
 // Snapshot pada — wołane z btTask zaraz po BP32.update(), pod padLock.
 void snapshotPadFromController() {
     bool connected = myController && myController->isConnected();
@@ -431,15 +448,16 @@ void snapshotPadFromController() {
         padSnap.battery = 0;
         return;
     }
-    strncpy(padSnap.model, myController->getModelName().c_str(), sizeof(padSnap.model) - 1);
-    padSnap.model[sizeof(padSnap.model) - 1] = '\0';
+    formatPadModel(myController, padSnap.model, sizeof(padSnap.model));
     padSnap.battery = myController->battery();
     padSnap.axis[0] = myController->axisX();
     padSnap.axis[1] = myController->axisY();
     padSnap.axis[2] = myController->axisRX();
     padSnap.axis[3] = myController->axisRY();
-    // Tryb S zgłasza układ Nintendo (A po prawej). Na obudowie Lite 2 litery są jak w Xboxie.
-    bool nintendo = myController->getModel() == Controller::CONTROLLER_TYPE_SwitchProController;
+    // Tryb S oraz Switch 2 Pro zgłaszają układ Nintendo (A po prawej).
+    int model = myController->getModel();
+    bool nintendo = model == Controller::CONTROLLER_TYPE_SwitchProController ||
+                    model == Controller::CONTROLLER_TYPE_Switch2ProController;
     uint8_t dpad = myController->dpad();
     PadRaw raw{};
     raw.a = myController->a();
@@ -468,7 +486,7 @@ void drainBtNotes() {
         pendingCount++;
     }
     xSemaphoreGive(padLock);
-    for (int i = 0; i < pendingCount; i++) note(pending[i]);
+    for (int i = 0; i < pendingCount; i++) logNote(pending[i]);
 }
 
 void pollPadButtons() {
@@ -479,7 +497,7 @@ void pollPadButtons() {
             if (btnStable[i]) {
                 char line[40];
                 snprintf(line, sizeof(line), "BTN %s up", runtimeButtonName(i));
-                note(line);
+                logNote(line);
             }
             btnStable[i] = false;
             btnLastRaw[i] = false;
@@ -497,7 +515,7 @@ void pollPadButtons() {
                 char line[56];
                 snprintf(line, sizeof(line), "BTN %s glitch x%u %lums",
                          runtimeButtonName(i), (unsigned)btnGlitchN[i], held);
-                note(line);
+                logNote(line);
                 btnGlitchN[i] = 0;
                 btnGlitchLogAt[i] = now;
             }
@@ -507,7 +525,7 @@ void pollPadButtons() {
         btnStable[i] = raw;
         char line[40];
         snprintf(line, sizeof(line), "BTN %s %s", runtimeButtonName(i), raw ? "down" : "up");
-        note(line);
+        logNote(line);
     }
 }
 
@@ -730,7 +748,7 @@ void loadStoredOrDemo() {
             progSaved = true;
             clearLegacyNvsProgram();
             updateFsStats();
-            note("PROG boot littlefs");
+            logNote("PROG boot littlefs");
             Serial.printf("Program z LittleFS, %u B (%s)\n%s\n",
                           (unsigned)saved.length(), ramProgHash, saved.c_str());
             return;
@@ -752,12 +770,12 @@ void loadStoredOrDemo() {
                     strcpy(savedProgHash, ramProgHash);
                     progSaved = true;
                     clearLegacyNvsProgram();
-                    note("PROG recovered tmp->FS");
+                    logNote("PROG recovered tmp->FS");
                 } else {
                     savedProgBytes = 0;
                     savedProgHash[0] = '\0';
                     progSaved = false;
-                    note("PROG boot tmp (rename fail)");
+                    logNote("PROG boot tmp (rename fail)");
                 }
                 updateFsStats();
                 Serial.printf("Program odzyskany z tmp, %u B (%s)\n", (unsigned)saved.length(), ramProgHash);
@@ -783,21 +801,21 @@ void loadStoredOrDemo() {
             String migErr;
             if (saveProgram(legacy, migErr)) {
                 clearLegacyNvsProgram();
-                note("PROG migrated NVS->FS");
+                logNote("PROG migrated NVS->FS");
                 Serial.printf("Zmigrowano program z NVS do LittleFS (%u B, %s) i zwolniono NVS\n",
                               (unsigned)legacy.length(), ramProgHash);
             } else {
                 savedProgBytes = legacy.length();
                 strcpy(savedProgHash, ramProgHash);
                 progSaved = true;
-                note("PROG migrate fail; kept NVS");
+                logNote("PROG migrate fail; kept NVS");
                 Serial.printf("UWAGA: migracja NVS->LittleFS nieudana (%s), zostawiono w NVS\n", migErr.c_str());
             }
         } else {
             savedProgBytes = legacy.length();
             strcpy(savedProgHash, ramProgHash);
             progSaved = true;
-            note("PROG boot NVS (no FS)");
+            logNote("PROG boot NVS (no FS)");
             Serial.printf("Program z NVS (brak LittleFS), %u B (%s)\n", (unsigned)legacy.length(), ramProgHash);
         }
         return;
@@ -1107,7 +1125,7 @@ void handleUpload() {
             progSaved = true;
             updateFsStats();
             snprintf(msg, sizeof(msg), "UPLOAD ok %uB %s", (unsigned)ramProgBytes, ramProgHash);
-            note(msg);
+            logNote(msg);
             Serial.printf("Program wgrany i zapisany, %u B (%s)\n", (unsigned)ramProgBytes, ramProgHash);
             snprintf(resp, sizeof(resp),
                      "{\"ok\":true,\"runningInRam\":true,\"saved\":true,\"bytes\":%u,\"hash\":\"%s\",\"fsFree\":%u}",
@@ -1119,7 +1137,7 @@ void handleUpload() {
         progSaved = false;
         updateFsStats();
         snprintf(msg, sizeof(msg), "UPLOAD ERR rename_failed %uB", (unsigned)ramProgBytes);
-        note(msg);
+        logNote(msg);
         Serial.printf("BLAD zapisu programu (%u B, %s): rename_failed\n",
                       (unsigned)ramProgBytes, ramProgHash);
         snprintf(resp, sizeof(resp),
@@ -1175,7 +1193,7 @@ void handleUpload() {
     char resp[256];
     if (saved) {
         snprintf(msg, sizeof(msg), "UPLOAD ok %uB %s", (unsigned)ramProgBytes, ramProgHash);
-        note(msg);
+        logNote(msg);
         Serial.printf("Program wgrany i zapisany, %u B (%s)\n", (unsigned)ramProgBytes, ramProgHash);
         snprintf(resp, sizeof(resp),
                  "{\"ok\":true,\"runningInRam\":true,\"saved\":true,\"bytes\":%u,\"hash\":\"%s\",\"fsFree\":%u}",
@@ -1186,7 +1204,7 @@ void handleUpload() {
 
     progSaved = (savedProgHash[0] != '\0' && savedProgBytes == ramProgBytes && strcmp(savedProgHash, ramProgHash) == 0);
     snprintf(msg, sizeof(msg), "UPLOAD ERR %s %uB", saveErr.c_str(), (unsigned)ramProgBytes);
-    note(msg);
+    logNote(msg);
     Serial.printf("BLAD zapisu programu (%u B, %s): %s\n",
                   (unsigned)ramProgBytes, ramProgHash, saveErr.c_str());
     int status = (saveErr == "no_space" || saveErr == "nvs_no_space" || saveErr == "littlefs_unavailable_too_big_for_nvs")
@@ -1222,7 +1240,7 @@ void handleLog() {
 void handleBtForget() {
     forgetBtRequested = true;
     BP32.enableNewBluetoothConnections(true);
-    note("BT forget");
+    logNote("BT forget");
     sendJson(200, "{\"ok\":true}");
 }
 
@@ -1294,7 +1312,7 @@ void pollButton() {
     if (down) {
         if (downSince == 0) downSince = millis();
         if (!forgot && millis() - downSince > 2500) {
-            note("BT forget");
+            logNote("BT forget");
             forgetBtRequested = true;
             forgot = true;
             matrixHoldUntil = millis() + 700;
@@ -1318,8 +1336,12 @@ void onConnectedController(ControllerPtr ctl) {
     // Skanowanie w trakcie gry zjada radio i zrywa tryb D.
     BP32.enableNewBluetoothConnections(false);
     // Wi-Fi zostaje (STA + mDNS + HTTP) — bez odcinania przy padzie.
+    char modelName[24];
+    formatPadModel(ctl, modelName, sizeof(modelName));
+    ControllerProperties props = ctl->getProperties();
     char line[56];
-    snprintf(line, sizeof(line), "PAD on %s", ctl->getModelName().c_str());
+    snprintf(line, sizeof(line), "PAD on %s [%02X:%02X:%02X]",
+             modelName, props.btaddr[0], props.btaddr[1], props.btaddr[2]);
     pushBtNote(line);
 }
 
@@ -1428,7 +1450,7 @@ void setup() {
     Serial.println(editorOk ? "Edytor jest w pamieci Atoma" : "Brak edytora w pamieci Atoma");
     loadLog();
     dumpLog();
-    note("START");
+    logNote("START");
 
     server.on("/api/status", HTTP_GET, handleStatus);
     server.on("/api/status", HTTP_OPTIONS, handleOptions);
@@ -1448,7 +1470,7 @@ void setup() {
     loadStoredOrDemo();
     padLock = xSemaphoreCreateMutex();
     xTaskCreatePinnedToCore(btTask, "bt", 8192, nullptr, 5, nullptr, 1);
-    Serial.println("Szukam pada 8BitDo (tryb S lub D, przycisk parowania 3 s)");
+    Serial.println("Szukam pada (8BitDo Lite 2 / Nintendo Switch 2 Pro, przycisk parowania 3 s)");
 }
 
 void serviceHomeWifi() {
@@ -1460,7 +1482,7 @@ void serviceHomeWifi() {
             announced = true;
             char line[48];
             snprintf(line, sizeof(line), "WIFI on %s", WiFi.localIP().toString().c_str());
-            note(line);
+            logNote(line);
             Serial.printf("Domowe Wi-Fi (%s): http://%s/\n",
                           WIFI_NETWORKS[homeNetIndex].ssid, WiFi.localIP().toString().c_str());
             esp_wifi_set_ps(WIFI_PS_MIN_MODEM);
@@ -1474,7 +1496,7 @@ void serviceHomeWifi() {
     }
     if (announced) {
         announced = false;
-        note("WIFI off");
+        logNote("WIFI off");
         Serial.println("Domowe Wi-Fi zerwane");
     }
     unsigned long now = millis();

@@ -2,6 +2,9 @@
 .pio/
 .pioenvs/
 .piolibdeps/
+sdkconfig.m5atom
+sdkconfig.m5atom.old
+managed_components/
 
 # OS
 .DS_Store

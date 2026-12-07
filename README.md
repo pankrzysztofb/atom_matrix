@@ -81,6 +81,16 @@ Aby dziecko mogło **samodzielnie programować serwa** bez konieczności pisania
 
 ---
 
+## TODO
+
+- **Aktualizacja Bluepad32 po wyjściu v5.0 z bety:** Projekt korzysta obecnie z komponentów **Bluepad32 `5.0.0-beta1`** + BTstack `1.8.3` (`components/bluepad32`, `components/bluepad32_arduino`, `external/btstack`) pod `pioarduino 61.04.00` (ESP-IDF 6.1 + Arduino 4.0), żeby obsłużyć pady **Nintendo Switch 2 (Pro Controller 2 i Joy-Con 2)** po BLE obok 8BitDo Lite 2 po BT Classic.
+  - Sprawdzić po wydaniu stabilnego **Bluepad32 5.0.0** (oraz ewentualnego odświeżenia `pio-framework-bluepad32` / `esp-idf-arduino-bluepad32-template`), czy można zaktualizować bibliotekę.
+  - Przy aktualizacji zweryfikować, czy w upstreamie weszły już nasze lokalne poprawki:
+    1. odczyt baterii Switch 2 z napięcia w mV (`report[31..32]`) zamiast `report[3]` w `uni_hid_parser_switch2.c`,
+    2. nazwy modeli Switch 2 (`CONTROLLER_TYPE_Switch2*`) i pole `name` (nazwa BT urządzenia) w `components/bluepad32_arduino`.
+
+---
+
 ## Licencja
 
 Firmware, edytor i dokumentacja tego repozytorium są na licencji MIT. Autor: Krzysztof Bury. Tekst: [LICENSE](LICENSE).
@@ -89,3 +99,5 @@ Pliki osób trzecich zostają na swoich licencjach:
 
 - **Blockly 13.3.0** (`web_editor/js/blockly.min.js`, `web_editor/js/pl.js`) — Apache License 2.0, Copyright 2011 Google LLC. Ten zapis dotyczy wyłącznie biblioteki Blockly. Tekst: [third_party/blockly/LICENSE](third_party/blockly/LICENSE).
 - **Plus Jakarta Sans** (`web_editor/fonts/`) — SIL Open Font License 1.1, Copyright 2020 The Plus Jakarta Sans Project Authors. Tekst: [web_editor/fonts/OFL.txt](web_editor/fonts/OFL.txt).
+- **Bluepad32 5.0.0-beta1** (`components/bluepad32`, `components/bluepad32_arduino`) — Apache License 2.0, Copyright Ricardo Quesada and contributors.
+- **BTstack v1.8.3** (`external/btstack`, submoduł git) — BSD 3-Clause License, Copyright BlueKitchen GmbH.
