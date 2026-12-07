@@ -198,7 +198,7 @@
       min-block-size: 24px;
       transition: transform 0.12s ease, background 0.15s ease, box-shadow 0.15s ease;
     }
-    :where(.btn, .icon-btn, .toast-close, .draft-btn):focus-visible {
+    :where(.btn, .icon-btn, .toast-close, .draft-btn, .live-dirty-pill, .chip-btn):focus-visible {
       outline: 3px solid #0f766e;
       outline-offset: 2px;
     }
@@ -249,6 +249,373 @@
     }
     .btn-primary svg.spin { animation: atom-spin 0.7s linear infinite; }
     @keyframes atom-spin { to { transform: rotate(360deg); } }
+    @keyframes atom-upload-nudge {
+      0%, 100% { box-shadow: 0 8px 18px rgba(16, 185, 129, 0.24), 0 0 0 0 rgba(16, 185, 129, 0.42); }
+      50% { box-shadow: 0 8px 20px rgba(16, 185, 129, 0.30), 0 0 0 5px rgba(16, 185, 129, 0); }
+    }
+    .btn-primary.is-nudge:not(:disabled) {
+      animation: atom-upload-nudge 1.9s ease-in-out infinite;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .btn-primary.is-nudge:not(:disabled) { animation: none; }
+    }
+    .is-hidden { display: none !important; }
+    .chip-matrix {
+      padding: 3px 9px 3px 5px;
+      gap: 6px;
+      background: #f8fafc;
+    }
+    .chip-matrix img {
+      display: block;
+      width: 22px;
+      height: 22px;
+      border-radius: 5px;
+    }
+    .chip-matrix .mono:empty { display: none; }
+    .chip-btn {
+      font-family: inherit;
+      cursor: pointer;
+      transition: background 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+    }
+    .chip-btn:hover {
+      background: #e2e8f0;
+      border-color: #cbd5e1;
+    }
+    .chip-btn[aria-expanded="true"] {
+      background: #f0fdfa;
+      border-color: #14b8a6;
+      box-shadow: 0 0 0 2px rgba(20, 184, 166, 0.16);
+    }
+    .chip-caret {
+      font-size: 10px;
+      color: #64748b;
+      margin-left: -2px;
+      transition: transform 0.15s ease;
+    }
+    .chip-btn[aria-expanded="true"] .chip-caret {
+      transform: rotate(180deg);
+      color: #0f766e;
+    }
+
+    /* —— Okienko podglądu pada na żywo (nieblokujące płótna) —— */
+    .pad-popover {
+      position: fixed;
+      top: 62px;
+      left: 16px;
+      z-index: 42;
+      width: min(372px, calc(100vw - 24px));
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      border-radius: 18px;
+      box-shadow: 0 18px 42px rgba(15, 23, 42, 0.16);
+      padding: 12px 14px 13px;
+      color: #0f172a;
+      user-select: none;
+    }
+    .pad-popover[hidden] { display: none !important; }
+    .pad-pop-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-bottom: 9px;
+      border-bottom: 1px solid #e2e8f0;
+    }
+    .pad-pop-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      font-weight: 800;
+      color: #0f172a;
+      min-width: 0;
+    }
+    .pad-pop-title span:last-child {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .pad-pop-notice {
+      margin-top: 9px;
+      padding: 7px 10px;
+      border-radius: 10px;
+      background: #fffbeb;
+      border: 1px solid #fde68a;
+      color: #92400e;
+      font-size: 12px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .pad-pop-notice[hidden] { display: none !important; }
+    .pad-pop-notice button {
+      border: none;
+      border-radius: 8px;
+      background: #10b981;
+      color: #ffffff;
+      font-family: inherit;
+      font-size: 11.5px;
+      font-weight: 800;
+      padding: 5px 9px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .pad-shell {
+      margin-top: 10px;
+      padding: 10px 12px 12px;
+      border-radius: 14px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      transition: opacity 0.16s ease;
+    }
+    .pad-shell.is-dim { opacity: 0.45; }
+    .pad-shoulders {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .pad-shoulder-pair {
+      display: flex;
+      gap: 6px;
+    }
+    .pad-key {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 9px;
+      background: #ffffff;
+      border: 1.5px solid #cbd5e1;
+      color: #334155;
+      font-size: 12px;
+      font-weight: 800;
+      transition: background 0.06s linear, border-color 0.06s linear, color 0.06s linear, transform 0.06s linear;
+    }
+    .pad-key.is-shoulder {
+      min-width: 42px;
+      height: 24px;
+      padding: 0 8px;
+      border-radius: 8px;
+    }
+    .pad-key.is-round {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+    }
+    .pad-key.is-dpad {
+      width: 26px;
+      height: 26px;
+      border-radius: 7px;
+      font-size: 11px;
+    }
+    .pad-key.is-on {
+      background: #10b981;
+      border-color: #059669;
+      color: #ffffff;
+      transform: scale(0.94);
+      box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.22);
+    }
+    .pad-main {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      gap: 10px;
+      align-items: center;
+    }
+    .pad-side {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+    }
+    .pad-cross {
+      display: grid;
+      grid-template-columns: repeat(3, 26px);
+      grid-template-rows: repeat(3, 26px);
+      gap: 2px;
+      align-items: center;
+      justify-items: center;
+    }
+    .pad-face {
+      display: grid;
+      grid-template-columns: repeat(3, 28px);
+      grid-template-rows: repeat(3, 28px);
+      gap: 1px;
+      align-items: center;
+      justify-items: center;
+    }
+    .pad-stick-box {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+    }
+    .pad-stick-arena {
+      position: relative;
+      width: 62px;
+      height: 62px;
+      border-radius: 50%;
+      background: #ffffff;
+      border: 1.5px solid #cbd5e1;
+      box-shadow: inset 0 1px 3px rgba(15, 23, 42, 0.06);
+    }
+    .pad-stick-arena::before,
+    .pad-stick-arena::after {
+      content: "";
+      position: absolute;
+      background: #e2e8f0;
+    }
+    .pad-stick-arena::before {
+      left: 50%;
+      top: 6px;
+      bottom: 6px;
+      width: 1px;
+      transform: translateX(-0.5px);
+    }
+    .pad-stick-arena::after {
+      top: 50%;
+      left: 6px;
+      right: 6px;
+      height: 1px;
+      transform: translateY(-0.5px);
+    }
+    .pad-stick-dot {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 16px;
+      height: 16px;
+      margin: -8px 0 0 -8px;
+      border-radius: 50%;
+      background: #0d9488;
+      border: 2px solid #ffffff;
+      box-shadow: 0 2px 6px rgba(13, 148, 136, 0.42);
+      transform: translate(0px, 0px);
+      transition: transform 0.07s linear;
+    }
+    .pad-stick-vals {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      color: #475569;
+      text-align: center;
+      line-height: 1.35;
+    }
+    .pad-pop-foot {
+      margin-top: 9px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 11.5px;
+      color: #64748b;
+      font-weight: 600;
+    }
+    .pad-atom-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: #f1f5f9;
+      border: 1px solid #cbd5e1;
+      color: #334155;
+      font-weight: 800;
+      font-size: 11.5px;
+    }
+    .pad-atom-pill.is-on {
+      background: #ecfdf5;
+      border-color: #10b981;
+      color: #065f46;
+    }
+    .btn-live {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      background: #ecfdf5;
+      color: #065f46;
+      border: 1px solid #6ee7b7;
+      font-weight: 800;
+    }
+    .btn-live:hover { background: #d1fae5; }
+    .btn-live.is-off {
+      background: #f1f5f9;
+      color: #64748b;
+      border-color: #cbd5e1;
+    }
+    .btn-live.is-off:hover { background: #e2e8f0; }
+    .live-dirty-pill {
+      position: fixed;
+      top: 66px;
+      right: 18px;
+      z-index: 30;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 13px;
+      border-radius: 999px;
+      background: #fffbeb;
+      border: 1px solid #fcd34d;
+      color: #92400e;
+      font-family: "Plus Jakarta Sans", system-ui, sans-serif;
+      font-size: 12px;
+      font-weight: 800;
+      box-shadow: 0 8px 20px rgba(15, 23, 42, 0.10);
+      cursor: pointer;
+    }
+    .live-dirty-pill:hover { background: #fef3c7; }
+    .live-dirty-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #f59e0b;
+      flex: 0 0 auto;
+    }
+
+    /* —— Live View (Zero-Reflow: wyłącznie composite/paint + warstwa nakładkowa) —— */
+    .blocklyDraggable.atom-live-dim {
+      opacity: 0.46 !important;
+      transition: opacity 0.14s ease;
+    }
+    .blocklyDraggable.atom-live-cond-true > .blocklyPath {
+      stroke: #10b981 !important;
+      stroke-width: 2.6px !important;
+      filter: drop-shadow(0 0 6px rgba(16, 185, 129, 0.38)) !important;
+    }
+    .atom-live-layer {
+      pointer-events: none;
+      transition: opacity 0.12s ease;
+    }
+    .atom-live-layer.is-muted {
+      opacity: 0.25;
+    }
+    .atom-live-pill rect {
+      rx: 9.5px;
+      ry: 9.5px;
+      stroke-width: 1.4px;
+      filter: drop-shadow(0 2px 5px rgba(15, 23, 42, 0.13));
+    }
+    .atom-live-pill text {
+      font-family: "Plus Jakarta Sans", system-ui, sans-serif;
+      font-size: 11.5px;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.01em;
+      text-anchor: middle;
+      dominant-baseline: central;
+    }
+    .atom-live-pill.tone-num rect { fill: #ffffff; stroke: #14b8a6; }
+    .atom-live-pill.tone-num text { fill: #0f766e; }
+    .atom-live-pill.tone-out rect { fill: #eff6ff; stroke: #60a5fa; }
+    .atom-live-pill.tone-out text { fill: #1d4ed8; }
+    .atom-live-pill.tone-hold rect { fill: #fffbeb; stroke: #f59e0b; }
+    .atom-live-pill.tone-hold text { fill: #b45309; }
+    .atom-live-pill.tone-pause rect { fill: #f8fafc; stroke: #94a3b8; }
+    .atom-live-pill.tone-pause text { fill: #475569; }
+    .atom-live-pill.tone-warn rect { fill: #fef2f2; stroke: #f87171; }
+    .atom-live-pill.tone-warn text { fill: #b91c1c; }
     @media (max-width: 720px) {
       .btn { padding: 9px 11px; }
     }
@@ -896,12 +1263,21 @@
         <span class="dot off" id="linkDot"></span>
         <span id="linkLabel">Atom: szukam…</span>
       </div>
-      <div class="chip" id="chipPad" title="Pad i jego bateria">
+      <button type="button" class="chip chip-btn" id="chipPad" onclick="togglePadPopover()" aria-expanded="false" aria-controls="padPopover" title="Pad i jego bateria — kliknij, aby otworzyć podgląd przycisków i gałek na żywo">
         <span class="dot off" id="padDot"></span>
         <span id="padLabel">pad: —</span>
+        <span class="chip-caret" aria-hidden="true">▾</span>
+      </button>
+      <div class="chip chip-matrix is-hidden" id="chipMatrix" title="Aktualny stan fizycznego Atoma">
+        <img id="hudMatrixImg" width="22" height="22" alt="Matryca 5×5">
+        <span id="hudMatrixMeta" class="mono"></span>
       </div>
     </div>
     <div class="hud-right">
+      <button type="button" id="liveBtn" class="btn btn-live is-hidden" onclick="toggleLiveView()" aria-pressed="true" title="Podgląd działania programu na żywo">
+        <span class="dot" id="liveBtnDot"></span>
+        <span id="liveBtnText">NA ŻYWO</span>
+      </button>
       <button type="button" id="diagBtn" class="btn btn-ghost" onclick="showDiagnostics()">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8"/><path d="M8 17h8"/></svg>
         Logi
@@ -928,6 +1304,88 @@
   </div>
 
   <div id="blocklyDiv"></div>
+  <button type="button" id="liveDirtyPill" class="live-dirty-pill is-hidden" onclick="uploadToRobot()" title="Kliknij, aby wgrać zmiany do Atoma">
+    <span class="live-dirty-dot"></span>
+    <span>Zmieniono klocki — kliknij WGRAJ</span>
+  </button>
+
+  <section id="padPopover" class="pad-popover" hidden aria-label="Podgląd pada na żywo">
+    <div class="pad-pop-head">
+      <div class="pad-pop-title">
+        <span class="dot off" id="padPopDot"></span>
+        <span id="padPopName">Podgląd pada</span>
+      </div>
+      <button type="button" class="icon-btn" onclick="closePadPopover()" aria-label="Zamknij podgląd pada">×</button>
+    </div>
+    <div id="padPopNotice" class="pad-pop-notice" hidden>
+      <span id="padPopNoticeText"></span>
+      <button type="button" id="padPopEnableLiveBtn" hidden onclick="toggleLiveView()">Włącz NA ŻYWO</button>
+    </div>
+    <div id="padPopShell" class="pad-shell">
+      <div class="pad-shoulders">
+        <div class="pad-shoulder-pair">
+          <span class="pad-key is-shoulder" data-pad-btn="L2">L2</span>
+          <span class="pad-key is-shoulder" data-pad-btn="L1">L1</span>
+        </div>
+        <div class="pad-shoulder-pair">
+          <span class="pad-key is-shoulder" data-pad-btn="R1">R1</span>
+          <span class="pad-key is-shoulder" data-pad-btn="R2">R2</span>
+        </div>
+      </div>
+      <div class="pad-main">
+        <div class="pad-side">
+          <div class="pad-stick-box">
+            <div class="pad-stick-arena" title="Lewa gałka L">
+              <div class="pad-stick-dot" id="padStickL"></div>
+            </div>
+            <div class="pad-stick-vals">
+              <div>L↔ <span id="padAxLX">0</span></div>
+              <div>L↕ <span id="padAxLY">0</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="pad-side">
+          <div class="pad-cross" aria-label="Krzyżak">
+            <span></span>
+            <span class="pad-key is-dpad" data-pad-btn="UP">▲</span>
+            <span></span>
+            <span class="pad-key is-dpad" data-pad-btn="LEFT">◀</span>
+            <span></span>
+            <span class="pad-key is-dpad" data-pad-btn="RIGHT">▶</span>
+            <span></span>
+            <span class="pad-key is-dpad" data-pad-btn="DOWN">▼</span>
+            <span></span>
+          </div>
+          <div class="pad-face" aria-label="Przyciski A B X Y">
+            <span></span>
+            <span class="pad-key is-round" data-pad-btn="Y">Y</span>
+            <span></span>
+            <span class="pad-key is-round" data-pad-btn="X">X</span>
+            <span></span>
+            <span class="pad-key is-round" data-pad-btn="B">B</span>
+            <span></span>
+            <span class="pad-key is-round" data-pad-btn="A">A</span>
+            <span></span>
+          </div>
+        </div>
+        <div class="pad-side">
+          <div class="pad-stick-box">
+            <div class="pad-stick-arena" title="Prawa gałka R">
+              <div class="pad-stick-dot" id="padStickR"></div>
+            </div>
+            <div class="pad-stick-vals">
+              <div>R↔ <span id="padAxRX">0</span></div>
+              <div>R↕ <span id="padAxRY">0</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="pad-pop-foot">
+      <span id="padAtomPill" class="pad-atom-pill">Przycisk Atoma: —</span>
+      <span>Gałki: −512…511</span>
+    </div>
+  </section>
 
   <xml xmlns="https://developers.google.com/blockly/xml" id="toolbox" style="display:none">
     <category name="Pętle" colour="#ffc857">
@@ -3253,6 +3711,10 @@
   let isProgrammaticLoad = false;
   let workspaceInitialized = false;
   let uploadBusy = false;
+  let atomOnline = false;
+  let atomLivePort = 0;
+  let liveUserEnabled = true;
+  let lastLiveData = null;
   let pendingLocalDraft = null;
   let draftSaveTimer = null;
 
@@ -3376,7 +3838,10 @@
         hasUnsavedSessionEdits = true;
         lastUploadIssue = null;
         saveDraftNow(savedAtomHash);
+        scheduleLiveAnchors();
+        syncLiveImuSubscription();
         refreshUploadButton();
+        if (lastLiveData && atomOnline && liveUserEnabled) applyLiveTelemetry(lastLiveData);
         showToast('Przywrócono lokalną wersję', 'Kliknij „WGRAJ DO ROBOTA”, aby zapisać ją na Atomie.', { type: 'warn' });
       });
     }
@@ -3386,17 +3851,27 @@
         hasUnsavedSessionEdits = false;
         saveDraftNow(savedAtomHash);
         refreshUploadButton();
+        if (lastLiveData && atomOnline && liveUserEnabled) applyLiveTelemetry(lastLiveData);
       });
     }
   })();
 
+  function isLiveProgramMismatch() {
+    const runHash = (lastLiveData && lastLiveData.h) || lastKnownAtomRamHash;
+    return !runHash || currentProgramHash() !== runHash;
+  }
+
   function refreshUploadButton() {
     const btn = document.getElementById('uploadBtn');
     const label = document.getElementById('uploadBtnText');
+    const dirtyPill = document.getElementById('liveDirtyPill');
     if (!btn || uploadBusy) return;
     const currHash = currentProgramHash();
     const isSynced = savedAtomHash !== null && currHash === savedAtomHash && lastUploadIssue !== 'ram_only';
-    btn.classList.remove('is-clean', 'is-error', 'is-ram-only');
+    const liveReady = atomOnline && atomLivePort > 0 && liveUserEnabled;
+    const showDirtyHint = !!(liveReady && isLiveProgramMismatch() && !pendingLocalDraft && lastUploadIssue !== 'ram_only');
+    btn.classList.remove('is-clean', 'is-error', 'is-ram-only', 'is-nudge');
+    if (dirtyPill) dirtyPill.classList.toggle('is-hidden', !showDirtyHint);
 
     if (lastUploadIssue === 'ram_only') {
       btn.disabled = false;
@@ -3422,6 +3897,7 @@
 
     btn.disabled = isSynced;
     btn.classList.toggle('is-clean', isSynced);
+    btn.classList.toggle('is-nudge', !isSynced && liveReady);
     btn.title = isSynced
       ? 'Ten program jest trwale zapisany w Atomie'
       : 'Są zmiany, których nie ma na flashu Atoma';
@@ -3447,7 +3923,10 @@
       }
     }
     scheduleDraftSave();
+    scheduleLiveAnchors();
+    syncLiveImuSubscription();
     if (!uploadBusy) refreshUploadButton();
+    if (lastLiveData && atomOnline && liveUserEnabled) applyLiveTelemetry(lastLiveData);
     const payload = generateRobotPayload();
     const body = JSON.stringify(payload);
     const dirty = savedAtomHash == null || fnv1aHex(body) !== savedAtomHash;
@@ -3612,6 +4091,7 @@
       uploadBusy = false;
       if (icon) icon.classList.remove('spin');
       refreshUploadButton();
+      if (lastLiveData && atomOnline && liveUserEnabled) applyLiveTelemetry(lastLiveData);
     }
   };
 
@@ -3919,6 +4399,7 @@
       if (pad) pad.textContent = 'pad szuka';
     }
     renderDiagModalIfOpen();
+    renderPadPopover();
   }
 
   let statusPollInFlight = false;
@@ -3929,15 +4410,847 @@
     logStats.statusPolls++;
     try {
       const res = await robotGet('/api/status', { quietStatus: true });
-      setHud(await res.json());
+      const data = await res.json();
+      setHud(data);
+      setAtomOnline(true, data);
       return true;
     } catch (err) {
       setHud(null);
+      setAtomOnline(false, null);
       return false;
     } finally {
       statusPollInFlight = false;
     }
   }
+
+  // =========================================================================
+  // Live View — odchudzony miks (Zero-Reflow + SSE :81 z fallbackiem /api/live)
+  // =========================================================================
+  const LIVE_BTN_INDEX = {
+    A: 0, B: 1, X: 2, Y: 3, L1: 4, R1: 5, L2: 6, R2: 7,
+    UP: 8, DOWN: 9, LEFT: 10, RIGHT: 11
+  };
+  const LIVE_AXIS_INDEX = {
+    'L↔': 0, 'LX': 0, 'L↕': 1, 'LY': 1,
+    'R↔': 2, 'RX': 2, 'R↕': 3, 'RY': 3
+  };
+  const LIVE_TILT_INDEX = { X: 0, Y: 1, Z: 2 };
+  const SPECIAL_MATRIX_PIXELS = {
+    USB_OFF: [1,0,0,0,1, 0,1,0,1,0, 0,0,1,0,0, 0,1,0,1,0, 1,0,0,0,1],
+    BT_RESET: [1,1,1,1,1, 1,1,1,1,1, 1,1,1,1,1, 1,1,1,1,1, 1,1,1,1,1]
+  };
+
+  let liveEventSource = null;
+  let liveSseTimer = null;
+  let livePollTimer = null;
+  let liveSseFailures = 0;
+  let liveUsingPolling = false;
+  let liveConnectedImu = false;
+  let liveConnectedOrigin = '';
+
+  const liveSvgHost = (workspace.getBubbleCanvas && workspace.getBubbleCanvas()) ||
+    (workspace.getCanvas && workspace.getCanvas());
+  const liveLayer = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+  liveLayer.setAttribute('class', 'atom-live-layer');
+  if (liveSvgHost) liveSvgHost.appendChild(liveLayer);
+
+  const livePillNodes = new Map();
+  const liveAnchors = new Map();
+  const liveDimmedRoots = new Set();
+  const liveLitRoots = new Set();
+  let liveAnchorsRaf = 0;
+  let lastHudMatrixKey = '';
+
+  function resolveLiveOrigin() {
+    if (activeRobotHost === '') return location.origin;
+    if (activeRobotHost) return activeRobotHost;
+    if (lastKnownAtomIp) return 'http://' + lastKnownAtomIp;
+    return isAtomOrigin() ? location.origin : '';
+  }
+
+  function workspaceHasImuBlocks() {
+    const blocks = workspace.getAllBlocks(false);
+    for (let i = 0; i < blocks.length; i++) {
+      const t = blocks[i].type;
+      if (t === 'atom_tilt' || t === 'atom_gyro') return true;
+    }
+    return false;
+  }
+
+  function updateLiveHudControls() {
+    const btn = document.getElementById('liveBtn');
+    const dot = document.getElementById('liveBtnDot');
+    const txt = document.getElementById('liveBtnText');
+    const chipMx = document.getElementById('chipMatrix');
+    const supported = atomOnline && atomLivePort > 0;
+    if (btn) {
+      btn.classList.toggle('is-hidden', !supported);
+      btn.classList.toggle('is-off', !liveUserEnabled);
+      btn.setAttribute('aria-pressed', liveUserEnabled ? 'true' : 'false');
+    }
+    if (dot) dot.className = liveUserEnabled ? 'dot' : 'dot off';
+    if (txt) txt.textContent = liveUserEnabled ? 'NA ŻYWO' : 'NA ŻYWO (WYŁ.)';
+    if (chipMx) chipMx.classList.toggle('is-hidden', !(supported && liveUserEnabled && lastLiveData));
+    refreshUploadButton();
+    renderPadPopover();
+  }
+
+  window.toggleLiveView = function () {
+    liveUserEnabled = !liveUserEnabled;
+    if (liveUserEnabled) {
+      liveSseFailures = 0;
+      liveUsingPolling = false;
+      ensureLiveStream();
+      if (lastLiveData) applyLiveTelemetry(lastLiveData);
+    } else {
+      stopLiveStream();
+      clearLiveVisuals();
+    }
+    updateLiveHudControls();
+  };
+
+  function setAtomOnline(online, statusData) {
+    const nextPort = online && statusData && typeof statusData.livePort === 'number' && statusData.livePort > 0
+      ? statusData.livePort
+      : 0;
+    const changed = atomOnline !== online || atomLivePort !== nextPort;
+    atomOnline = online;
+    atomLivePort = nextPort;
+    if (!online || !nextPort) {
+      stopLiveStream();
+      lastLiveData = null;
+      clearLiveVisuals();
+    } else if (liveUserEnabled) {
+      ensureLiveStream();
+    }
+    if (changed) updateLiveHudControls();
+    else refreshUploadButton();
+  }
+
+  function stopLiveStream() {
+    if (liveEventSource) {
+      liveEventSource.close();
+      liveEventSource = null;
+    }
+    if (liveSseTimer) {
+      clearTimeout(liveSseTimer);
+      liveSseTimer = null;
+    }
+    if (livePollTimer) {
+      clearTimeout(livePollTimer);
+      livePollTimer = null;
+    }
+  }
+
+  function syncLiveImuSubscription() {
+    if (!atomOnline || !liveUserEnabled || !liveEventSource) return;
+    const wantImu = workspaceHasImuBlocks();
+    if (wantImu !== liveConnectedImu) {
+      stopLiveStream();
+      ensureLiveStream();
+    }
+  }
+
+  function ensureLiveStream() {
+    if (!atomOnline || !atomLivePort || !liveUserEnabled || document.visibilityState === 'hidden') return;
+    const origin = resolveLiveOrigin();
+    if (!origin) return;
+    const wantImu = workspaceHasImuBlocks();
+
+    if (liveUsingPolling) {
+      if (!livePollTimer) scheduleLivePoll();
+      return;
+    }
+    if (liveEventSource && liveConnectedOrigin === origin && liveConnectedImu === wantImu) return;
+
+    stopLiveStream();
+    try {
+      const sseUrl = new URL(origin);
+      sseUrl.port = String(atomLivePort);
+      sseUrl.pathname = '/live';
+      sseUrl.search = wantImu ? '?imu=1' : '';
+      liveConnectedOrigin = origin;
+      liveConnectedImu = wantImu;
+      const es = new EventSource(sseUrl.toString());
+      liveEventSource = es;
+
+      let gotMessage = false;
+      liveSseTimer = setTimeout(function () {
+        if (!gotMessage && liveEventSource === es) {
+          liveSseFailures += 1;
+          es.close();
+          liveEventSource = null;
+          liveUsingPolling = true;
+          scheduleLivePoll();
+        }
+      }, 2500);
+
+      es.onmessage = function (ev) {
+        gotMessage = true;
+        liveSseFailures = 0;
+        if (liveSseTimer) {
+          clearTimeout(liveSseTimer);
+          liveSseTimer = null;
+        }
+        try {
+          applyLiveTelemetry(JSON.parse(ev.data));
+        } catch (e) { /* pomiń uszkodzoną ramkę */ }
+      };
+
+      es.onerror = function () {
+        liveSseFailures += 1;
+        if (liveSseFailures >= 2 && atomOnline && liveUserEnabled) {
+          stopLiveStream();
+          liveUsingPolling = true;
+          scheduleLivePoll();
+        }
+      };
+    } catch (e) {
+      liveUsingPolling = true;
+      scheduleLivePoll();
+    }
+  }
+
+  async function runLivePollOnce() {
+    livePollTimer = null;
+    if (!atomOnline || !liveUserEnabled || document.visibilityState === 'hidden') return;
+    const base = activeRobotHost === '' ? '' : resolveLiveOrigin();
+    const wantImu = workspaceHasImuBlocks();
+    try {
+      const res = await fetchWithTimeout(base + '/api/live' + (wantImu ? '?imu=1' : ''), { cache: 'no-store' }, 800);
+      if (res.ok) applyLiveTelemetry(await res.json());
+    } catch (e) {
+      // Kolejna próba po krótkiej przerwie.
+    } finally {
+      if (atomOnline && liveUserEnabled && liveUsingPolling && document.visibilityState !== 'hidden') {
+        scheduleLivePoll();
+      }
+    }
+  }
+
+  function scheduleLivePoll() {
+    if (livePollTimer) return;
+    livePollTimer = setTimeout(runLivePollOnce, 110);
+  }
+
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'hidden') {
+      stopLiveStream();
+    } else if (atomOnline && liveUserEnabled) {
+      ensureLiveStream();
+    }
+  });
+
+  // ————— Kotwice Zero-Reflow (przeliczane tylko po edycji układu klocków) —————
+  function computeBlockAnchor(block) {
+    if (!block || block.isInFlyout || (block.isShadow && block.isShadow())) return null;
+    const bounds = block.getBoundingRectangleWithoutChildren
+      ? block.getBoundingRectangleWithoutChildren()
+      : (block.getBoundingRectangle ? block.getBoundingRectangle() : null);
+    if (!bounds) return null;
+    const t = block.type;
+    if (t === 'robot_while') {
+      return { x: bounds.left + 26, y: bounds.top - 10, align: 'center' };
+    }
+    if (t === 'motion_set_servo' || t === 'motion_set_motor' ||
+        t === 'var_set' || t === 'var_change' || t === 'atom_matrix_icon') {
+      return { x: bounds.right + 8, y: (bounds.top + bounds.bottom) / 2, align: 'left' };
+    }
+    if (t === 'gamepad_axis' || t === 'atom_tilt' || t === 'atom_gyro' ||
+        t === 'atom_tick' || t === 'math_map' || t === 'math_op' || t === 'var_get') {
+      return { x: bounds.right - 14, y: bounds.top - 10, align: 'center' };
+    }
+    return null;
+  }
+
+  function rebuildLiveAnchors() {
+    liveAnchorsRaf = 0;
+    liveAnchors.clear();
+    const blocks = workspace.getAllBlocks(false);
+    for (let i = 0; i < blocks.length; i++) {
+      const anchor = computeBlockAnchor(blocks[i]);
+      if (anchor) liveAnchors.set(blocks[i].id, anchor);
+    }
+    livePillNodes.forEach(function (entry, id) {
+      if (!liveAnchors.has(id)) {
+        entry.g.remove();
+        livePillNodes.delete(id);
+      } else {
+        positionPillNode(entry, liveAnchors.get(id));
+      }
+    });
+  }
+
+  function scheduleLiveAnchors() {
+    if (liveAnchorsRaf) return;
+    liveAnchorsRaf = requestAnimationFrame(rebuildLiveAnchors);
+  }
+
+  function pillWidthFor(text) {
+    const len = String(text || '').length;
+    if (len <= 3) return 38;
+    if (len <= 5) return 50;
+    if (len <= 7) return 62;
+    return 76;
+  }
+
+  function positionPillNode(entry, anchor) {
+    if (!entry || !anchor) return;
+    const w = entry.width;
+    const h = 19;
+    const rx = anchor.align === 'left' ? anchor.x : (anchor.x - w / 2);
+    const ry = anchor.y - h / 2;
+    entry.g.setAttribute('transform', 'translate(' + rx.toFixed(1) + ',' + ry.toFixed(1) + ')');
+    entry.rect.setAttribute('width', String(w));
+    entry.text.setAttribute('x', String(w / 2));
+  }
+
+  function upsertPill(blockId, label, tone) {
+    let anchor = liveAnchors.get(blockId);
+    if (!anchor) {
+      const blk = workspace.getBlockById(blockId);
+      anchor = computeBlockAnchor(blk);
+      if (!anchor) return;
+      liveAnchors.set(blockId, anchor);
+    }
+    let entry = livePillNodes.get(blockId);
+    if (!entry) {
+      const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+      const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+      rect.setAttribute('x', '0');
+      rect.setAttribute('y', '0');
+      rect.setAttribute('height', '19');
+      const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+      text.setAttribute('y', '9.6');
+      g.appendChild(rect);
+      g.appendChild(text);
+      liveLayer.appendChild(g);
+      entry = { g: g, rect: rect, text: text, width: 0, label: '', tone: '' };
+      livePillNodes.set(blockId, entry);
+    }
+    const nextW = pillWidthFor(label);
+    const nextClass = 'atom-live-pill tone-' + tone;
+    if (entry.tone !== tone) {
+      entry.g.setAttribute('class', nextClass);
+      entry.tone = tone;
+    }
+    if (entry.label !== label) {
+      entry.text.textContent = label;
+      entry.label = label;
+    }
+    if (entry.width !== nextW) {
+      entry.width = nextW;
+      positionPillNode(entry, anchor);
+    }
+    entry.g.style.display = '';
+  }
+
+  function clearLiveVisuals() {
+    liveDimmedRoots.forEach(function (root) {
+      root.classList.remove('atom-live-dim');
+    });
+    liveDimmedRoots.clear();
+    liveLitRoots.forEach(function (root) {
+      root.classList.remove('atom-live-cond-true');
+    });
+    liveLitRoots.clear();
+    livePillNodes.forEach(function (entry) {
+      entry.g.style.display = 'none';
+    });
+  }
+
+  function updateHudMiniMatrix(live) {
+    const chip = document.getElementById('chipMatrix');
+    const img = document.getElementById('hudMatrixImg');
+    const meta = document.getElementById('hudMatrixMeta');
+    if (!chip || !img) return;
+    if (!atomOnline || !liveUserEnabled || !live) {
+      chip.classList.add('is-hidden');
+      return;
+    }
+    chip.classList.remove('is-hidden');
+    const mx = Array.isArray(live.mx) ? live.mx : ['', 'GREEN'];
+    const iconKey = mx[0] || 'EMPTY';
+    const colorKey = mx[1] || 'GREEN';
+    const cacheKey = iconKey + ':' + colorKey;
+    if (cacheKey !== lastHudMatrixKey) {
+      lastHudMatrixKey = cacheKey;
+      const colHex = matrixColorById(colorKey).hex;
+      const pixels = SPECIAL_MATRIX_PIXELS[iconKey] || iconByKey(iconKey).pixels;
+      img.src = matrixIconUri(pixels, colHex);
+      if (iconKey === 'USB_OFF') chip.title = 'Atom: czerwony X (USB podpięte, przełącznik bazy OFF?)';
+      else if (iconKey === 'BT_RESET') chip.title = 'Atom: kasowanie sparowanych padów Bluetooth';
+      else chip.title = 'Matryca 5×5 na żywo: ' + iconByKey(iconKey).label;
+    }
+    if (meta) {
+      const parts = [];
+      const sv = Array.isArray(live.sv) ? live.sv : [];
+      for (let i = 0; i < sv.length; i++) {
+        if (typeof sv[i] === 'number' && sv[i] >= 0) parts.push('SV' + (i + 1) + ' ' + sv[i] + '°');
+      }
+      const mo = Array.isArray(live.m) ? live.m : [];
+      for (let i = 0; i < mo.length; i++) {
+        if (typeof mo[i] === 'number' && mo[i] !== 0) parts.push('M' + (i + 1) + ' ' + mo[i]);
+      }
+      meta.textContent = parts.slice(0, 2).join(' · ');
+    }
+  }
+
+  function fmtLiveNum(v) {
+    if (!Number.isFinite(v)) return '0';
+    const r = Math.round(v);
+    if (Math.abs(v - r) < 0.05 || Math.abs(v) >= 100) return String(r);
+    return (Math.round(v * 10) / 10).toString();
+  }
+
+  // ————— Okienko podglądu pada na żywo —————
+  const padPopoverEl = document.getElementById('padPopover');
+  const padKeyNodes = padPopoverEl
+    ? Array.from(padPopoverEl.querySelectorAll('[data-pad-btn]')).map(function (el) {
+        const idx = LIVE_BTN_INDEX[el.getAttribute('data-pad-btn')];
+        return { el: el, bit: idx != null ? (1 << idx) : 0 };
+      })
+    : [];
+
+  function positionPadPopover() {
+    if (!padPopoverEl || padPopoverEl.hidden) return;
+    const chip = document.getElementById('chipPad');
+    if (!chip) return;
+    const rect = chip.getBoundingClientRect();
+    const popW = padPopoverEl.offsetWidth || 372;
+    const maxLeft = Math.max(12, window.innerWidth - popW - 12);
+    const left = Math.max(12, Math.min(rect.left, maxLeft));
+    padPopoverEl.style.left = left + 'px';
+    padPopoverEl.style.top = Math.round(rect.bottom + 8) + 'px';
+  }
+
+  function renderPadPopover() {
+    if (!padPopoverEl || padPopoverEl.hidden) return;
+    const dot = document.getElementById('padPopDot');
+    const nameEl = document.getElementById('padPopName');
+    const noticeEl = document.getElementById('padPopNotice');
+    const noticeTxt = document.getElementById('padPopNoticeText');
+    const enableBtn = document.getElementById('padPopEnableLiveBtn');
+    const shell = document.getElementById('padPopShell');
+    const atomPill = document.getElementById('padAtomPill');
+    const live = lastLiveData;
+    const liveReady = atomOnline && atomLivePort > 0 && liveUserEnabled;
+    const padOn = liveReady && live ? !!live.pad : isPadConnected;
+
+    const padLabelEl = document.getElementById('padLabel');
+    if (nameEl) {
+      nameEl.textContent = padOn && padLabelEl ? padLabelEl.textContent : 'Podgląd pada';
+    }
+    if (dot) {
+      dot.className = !atomOnline ? 'dot off' : (padOn ? 'dot' : 'dot wait');
+    }
+
+    let notice = '';
+    let showEnable = false;
+    if (!atomOnline) {
+      notice = 'Atom poza siecią — połącz się, aby zobaczyć odczyty pada.';
+    } else if (!atomLivePort) {
+      notice = 'Ten firmware nie wysyła telemetrii na żywo.';
+    } else if (!liveUserEnabled) {
+      notice = 'Podgląd NA ŻYWO jest wstrzymany.';
+      showEnable = true;
+    } else if (!padOn) {
+      notice = 'Pad szuka połączenia — włącz 8BitDo lub Switch 2 Pro.';
+    }
+    if (noticeEl) noticeEl.hidden = !notice;
+    if (noticeTxt) noticeTxt.textContent = notice;
+    if (enableBtn) enableBtn.hidden = !showEnable;
+    if (shell) shell.classList.toggle('is-dim', !(liveReady && padOn));
+
+    const mask = (liveReady && live && live.pad) ? (Number(live.bl != null ? live.bl : live.b) || 0) : 0;
+    for (let i = 0; i < padKeyNodes.length; i++) {
+      padKeyNodes[i].el.classList.toggle('is-on', (mask & padKeyNodes[i].bit) !== 0);
+    }
+
+    const ax = (liveReady && live && live.pad && Array.isArray(live.ax)) ? live.ax : [0, 0, 0, 0];
+    const lx = Math.round(Number(ax[0]) || 0);
+    const ly = Math.round(Number(ax[1]) || 0);
+    const rx = Math.round(Number(ax[2]) || 0);
+    const ry = Math.round(Number(ax[3]) || 0);
+
+    const stickL = document.getElementById('padStickL');
+    const stickR = document.getElementById('padStickR');
+    const clampAxis = function (v) { return Math.max(-1, Math.min(1, v / 512)) * 21; };
+    if (stickL) stickL.style.transform = 'translate(' + clampAxis(lx).toFixed(1) + 'px,' + clampAxis(ly).toFixed(1) + 'px)';
+    if (stickR) stickR.style.transform = 'translate(' + clampAxis(rx).toFixed(1) + 'px,' + clampAxis(ry).toFixed(1) + 'px)';
+
+    const setText = function (id, val) {
+      const n = document.getElementById(id);
+      if (n) n.textContent = String(val);
+    };
+    setText('padAxLX', lx);
+    setText('padAxLY', ly);
+    setText('padAxRX', rx);
+    setText('padAxRY', ry);
+
+    if (atomPill) {
+      const atomHit = !!(liveReady && live && (live.abl || live.ab));
+      atomPill.classList.toggle('is-on', atomHit);
+      atomPill.textContent = liveReady && live
+        ? ('Przycisk Atoma: ' + (atomHit ? 'wciśnięty' : 'puszczony'))
+        : 'Przycisk Atoma: —';
+    }
+  }
+
+  function closePadPopover() {
+    if (!padPopoverEl || padPopoverEl.hidden) return;
+    padPopoverEl.hidden = true;
+    const chip = document.getElementById('chipPad');
+    if (chip) chip.setAttribute('aria-expanded', 'false');
+  }
+
+  window.closePadPopover = closePadPopover;
+  window.togglePadPopover = function () {
+    if (!padPopoverEl) return;
+    const opening = padPopoverEl.hidden;
+    padPopoverEl.hidden = !opening;
+    const chip = document.getElementById('chipPad');
+    if (chip) chip.setAttribute('aria-expanded', opening ? 'true' : 'false');
+    if (opening) {
+      positionPadPopover();
+      renderPadPopover();
+    }
+  };
+
+  document.addEventListener('keydown', function (event) {
+    if (event.key === 'Escape' && padPopoverEl && !padPopoverEl.hidden) {
+      closePadPopover();
+    }
+  });
+  window.addEventListener('resize', positionPadPopover);
+
+  // ————— Deterministyczny ewaluator drzewa Blockly (1:1 z src/runtime.cpp) —————
+  function applyLiveTelemetry(live) {
+    lastLiveData = live;
+    if (live && live.h) lastKnownAtomRamHash = live.h;
+    updateHudMiniMatrix(live);
+    renderPadPopover();
+    refreshUploadButton();
+
+    if (!atomOnline || !liveUserEnabled) {
+      clearLiveVisuals();
+      return;
+    }
+
+    const inj = workspace.getInjectionDiv && workspace.getInjectionDiv();
+    const busy = (workspace.isDragging && workspace.isDragging()) ||
+      (inj && inj.classList.contains('atom-editing'));
+    liveLayer.classList.toggle('is-muted', !!busy);
+
+    const mismatch = isLiveProgramMismatch();
+    const padOn = !!live.pad;
+    const btnMask = Number(live.b) || 0;
+    const btnLatch = Number(live.bl != null ? live.bl : live.b) || 0;
+    const atomDown = !!live.ab;
+    const atomLatch = !!(live.abl != null ? live.abl : live.ab);
+    const axes = Array.isArray(live.ax) ? live.ax : [0, 0, 0, 0];
+    const tilt = Array.isArray(live.t) ? live.t : [0, 0, 0];
+    const gyro = Array.isArray(live.g) ? live.g : [0, 0, 0];
+    const tickSec = typeof live.tk === 'number' ? live.tk : 0.01;
+    const svHw = Array.isArray(live.sv) ? live.sv : [-1, -1, -1, -1];
+    const frameVars = Object.assign(Object.create(null), live.v || {});
+
+    const nextDimmed = new Set();
+    const nextLit = new Set();
+    const nextPills = new Map();
+    const activeMatrixBlocks = [];
+
+    function evalNum(block, recordPills) {
+      if (!block) return 0;
+      switch (block.type) {
+        case 'atom_number':
+        case 'math_number':
+          return Number(block.getFieldValue('NUM')) || 0;
+        case 'logic_bool':
+          return block.getFieldValue('BOOL') === 'TRUE' ? 1 : 0;
+        case 'gamepad_axis': {
+          const idx = LIVE_AXIS_INDEX[block.getFieldValue('AXIS')];
+          const v = (padOn && idx != null) ? (Number(axes[idx]) || 0) : 0;
+          if (recordPills) nextPills.set(block.id, { label: String(Math.round(v)), tone: 'num' });
+          return v;
+        }
+        case 'atom_tilt': {
+          const idx = LIVE_TILT_INDEX[block.getFieldValue('AXIS')] || 0;
+          const v = Number(tilt[idx]) || 0;
+          if (recordPills) nextPills.set(block.id, { label: fmtLiveNum(v) + '°', tone: 'num' });
+          return v;
+        }
+        case 'atom_gyro': {
+          const idx = LIVE_TILT_INDEX[block.getFieldValue('AXIS')] || 0;
+          const v = Number(gyro[idx]) || 0;
+          if (recordPills) nextPills.set(block.id, { label: Math.round(v) + '°/s', tone: 'num' });
+          return v;
+        }
+        case 'atom_tick':
+          if (recordPills) nextPills.set(block.id, { label: tickSec.toFixed(2) + 's', tone: 'num' });
+          return tickSec;
+        case 'var_get': {
+          const name = String(block.getFieldValue('NAME') || '').trim();
+          const v = name && frameVars[name] != null ? Number(frameVars[name]) : 0;
+          if (recordPills && name) nextPills.set(block.id, { label: fmtLiveNum(v), tone: 'num' });
+          return v;
+        }
+        case 'math_map': {
+          const x = evalNum(block.getInputTargetBlock('VALUE'), recordPills);
+          const in0 = evalNum(block.getInputTargetBlock('FROM_LOW'), recordPills);
+          const in1 = evalNum(block.getInputTargetBlock('FROM_HIGH'), recordPills);
+          const out0 = evalNum(block.getInputTargetBlock('TO_LOW'), recordPills);
+          const out1 = evalNum(block.getInputTargetBlock('TO_HIGH'), recordPills);
+          const v = Math.abs(in1 - in0) < 0.0001 ? out0 : out0 + ((x - in0) / (in1 - in0)) * (out1 - out0);
+          if (recordPills) nextPills.set(block.id, { label: '→ ' + fmtLiveNum(v), tone: 'num' });
+          return v;
+        }
+        case 'math_op': {
+          const a = evalNum(block.getInputTargetBlock('A'), recordPills);
+          const b = evalNum(block.getInputTargetBlock('B'), recordPills);
+          const op = block.getFieldValue('OP') || '+';
+          let v = a + b;
+          if (op === '-') v = a - b;
+          else if (op === '*') v = a * b;
+          else if (op === '/') v = Math.abs(b) < 0.0001 ? 0 : a / b;
+          if (recordPills) nextPills.set(block.id, { label: '= ' + fmtLiveNum(v), tone: 'num' });
+          return v;
+        }
+        default:
+          return evalBool(block, false, recordPills) ? 1 : 0;
+      }
+    }
+
+    function evalBool(block, lightRoot, recordPills) {
+      if (!block) return false;
+      let res = false;
+      let visualHit = false;
+      switch (block.type) {
+        case 'logic_bool':
+          res = block.getFieldValue('BOOL') === 'TRUE';
+          visualHit = res;
+          break;
+        case 'gamepad_button_pressed': {
+          const idx = LIVE_BTN_INDEX[block.getFieldValue('BUTTON')];
+          const bit = idx != null ? (1 << idx) : 0;
+          res = padOn && ((btnMask & bit) !== 0);
+          visualHit = padOn && ((btnLatch & bit) !== 0);
+          break;
+        }
+        case 'atom_button_pressed':
+          res = atomDown;
+          visualHit = atomLatch;
+          break;
+        case 'pad_connected':
+          res = padOn;
+          visualHit = padOn;
+          break;
+        case 'logic_not':
+          res = !evalBool(block.getInputTargetBlock('BOOL'), false, recordPills);
+          visualHit = res;
+          break;
+        case 'logic_and_or': {
+          const a = evalBool(block.getInputTargetBlock('A'), false, recordPills);
+          const b = evalBool(block.getInputTargetBlock('B'), false, recordPills);
+          res = block.getFieldValue('OP') === 'OR' ? (a || b) : (a && b);
+          visualHit = res;
+          break;
+        }
+        case 'logic_compare': {
+          const a = evalNum(block.getInputTargetBlock('A'), recordPills);
+          const b = evalNum(block.getInputTargetBlock('B'), recordPills);
+          const op = block.getFieldValue('OP') || '=';
+          if (op === '<') res = a < b;
+          else if (op === '>') res = a > b;
+          else res = Math.abs(a - b) < 0.5;
+          visualHit = res;
+          break;
+        }
+        default:
+          res = Math.abs(evalNum(block, recordPills)) > 0.0001;
+          visualHit = res;
+          break;
+      }
+      if (lightRoot && visualHit && block.type !== 'logic_bool') {
+        const root = block.getSvgRoot && block.getSvgRoot();
+        if (root) nextLit.add(root);
+      }
+      return res;
+    }
+
+    function markDim(firstBlock) {
+      if (!firstBlock) return;
+      const root = firstBlock.getSvgRoot && firstBlock.getSvgRoot();
+      if (root) nextDimmed.add(root);
+    }
+
+    function previewInputsInChain(firstBlock, showInputs, showServoHold) {
+      let blk = firstBlock;
+      while (blk) {
+        if (!blk.isEnabled || blk.isEnabled()) {
+          if (blk.type === 'motion_set_servo') {
+            if (showInputs) evalNum(blk.getInputTargetBlock('ANGLE'), true);
+            if (showServoHold) {
+              const ch = Number(blk.getFieldValue('CHANNEL')) || 1;
+              const held = svHw[ch - 1];
+              if (typeof held === 'number' && held >= 0) {
+                nextPills.set(blk.id, { label: '🔒 ' + held + '°', tone: 'hold' });
+              }
+            }
+          } else if (blk.type === 'motion_set_motor') {
+            if (showInputs) evalNum(blk.getInputTargetBlock('SPEED'), true);
+          } else if (blk.type === 'var_set') {
+            if (showInputs) evalNum(blk.getInputTargetBlock('VALUE'), true);
+          } else if (blk.type === 'var_change') {
+            if (showInputs) evalNum(blk.getInputTargetBlock('DELTA'), true);
+          } else if (blk.type === 'logic_if') {
+            if (showInputs) evalBool(blk.getInputTargetBlock('COND'), mismatch, true);
+            previewInputsInChain(blk.getInputTargetBlock('DO'), showInputs, showServoHold);
+          } else if (blk.type === 'logic_if_else') {
+            if (showInputs) evalBool(blk.getInputTargetBlock('COND'), mismatch, true);
+            previewInputsInChain(blk.getInputTargetBlock('DO'), showInputs, showServoHold);
+            previewInputsInChain(blk.getInputTargetBlock('ELSE'), showInputs, showServoHold);
+          }
+        }
+        blk = blk.getNextBlock();
+      }
+    }
+
+    function walkActions(firstBlock) {
+      let blk = firstBlock;
+      while (blk) {
+        if (!blk.isEnabled || blk.isEnabled()) {
+          switch (blk.type) {
+            case 'motion_set_servo': {
+              let angle = Math.round(evalNum(blk.getInputTargetBlock('ANGLE'), true));
+              if (angle < 0) angle = 0;
+              if (angle > 180) angle = 180;
+              nextPills.set(blk.id, { label: angle + '°', tone: 'out' });
+              break;
+            }
+            case 'motion_set_motor': {
+              let speed = Math.round(evalNum(blk.getInputTargetBlock('SPEED'), true));
+              if (speed < -127) speed = -127;
+              if (speed > 127) speed = 127;
+              nextPills.set(blk.id, { label: String(speed), tone: speed === 0 ? 'pause' : 'out' });
+              break;
+            }
+            case 'atom_matrix_icon':
+              activeMatrixBlocks.push(blk.id);
+              break;
+            case 'var_set': {
+              const name = String(blk.getFieldValue('NAME') || '').trim();
+              const v = evalNum(blk.getInputTargetBlock('VALUE'), true);
+              if (name) {
+                frameVars[name] = v;
+                nextPills.set(blk.id, { label: fmtLiveNum(v), tone: 'out' });
+              }
+              break;
+            }
+            case 'var_change': {
+              const name = String(blk.getFieldValue('NAME') || '').trim();
+              evalNum(blk.getInputTargetBlock('DELTA'), true);
+              if (name) {
+                const cur = frameVars[name] != null ? Number(frameVars[name]) : 0;
+                nextPills.set(blk.id, { label: fmtLiveNum(cur), tone: 'out' });
+              }
+              break;
+            }
+            case 'logic_if': {
+              const condBlk = blk.getInputTargetBlock('COND');
+              const ok = evalBool(condBlk, true, true);
+              const doBlk = blk.getInputTargetBlock('DO');
+              if (ok) walkActions(doBlk);
+              else markDim(doBlk);
+              break;
+            }
+            case 'logic_if_else': {
+              const condBlk = blk.getInputTargetBlock('COND');
+              const ok = evalBool(condBlk, true, true);
+              const doBlk = blk.getInputTargetBlock('DO');
+              const elseBlk = blk.getInputTargetBlock('ELSE');
+              if (ok) {
+                walkActions(doBlk);
+                markDim(elseBlk);
+              } else {
+                markDim(doBlk);
+                walkActions(elseBlk);
+              }
+              break;
+            }
+          }
+        }
+        blk = blk.getNextBlock();
+      }
+    }
+
+    const tops = workspace.getTopBlocks(true);
+    for (let i = 0; i < tops.length; i++) {
+      const top = tops[i];
+      if (top.type === 'robot_while') {
+        const condBlk = top.getInputTargetBlock('COND');
+        const doBlk = top.getInputTargetBlock('DO');
+        if (mismatch) {
+          evalBool(condBlk, true, true);
+          previewInputsInChain(doBlk, true, false);
+        } else {
+          const running = condBlk ? evalBool(condBlk, true, true) : true;
+          if (running) {
+            walkActions(doBlk);
+          } else {
+            markDim(doBlk);
+            nextPills.set(top.id, { label: '⏸', tone: 'pause' });
+            previewInputsInChain(doBlk, false, true);
+          }
+        }
+      } else if (top.outputConnection) {
+        const chk = top.outputConnection.getCheck && top.outputConnection.getCheck();
+        if (chk && chk.indexOf('Boolean') !== -1) evalBool(top, true, true);
+        else evalNum(top, true);
+      }
+    }
+
+    if (!mismatch && activeMatrixBlocks.length > 1) {
+      for (let i = 0; i < activeMatrixBlocks.length - 1; i++) {
+        nextPills.set(activeMatrixBlocks[i], { label: 'nadpisane', tone: 'warn' });
+      }
+    }
+
+    liveDimmedRoots.forEach(function (root) {
+      if (!nextDimmed.has(root)) root.classList.remove('atom-live-dim');
+    });
+    nextDimmed.forEach(function (root) {
+      if (!liveDimmedRoots.has(root)) root.classList.add('atom-live-dim');
+    });
+    liveDimmedRoots.clear();
+    nextDimmed.forEach(function (root) { liveDimmedRoots.add(root); });
+
+    liveLitRoots.forEach(function (root) {
+      if (!nextLit.has(root)) root.classList.remove('atom-live-cond-true');
+    });
+    nextLit.forEach(function (root) {
+      if (!liveLitRoots.has(root)) root.classList.add('atom-live-cond-true');
+    });
+    liveLitRoots.clear();
+    nextLit.forEach(function (root) { liveLitRoots.add(root); });
+
+    livePillNodes.forEach(function (entry, id) {
+      if (!nextPills.has(id)) entry.g.style.display = 'none';
+    });
+    nextPills.forEach(function (info, id) {
+      upsertPill(id, info.label, info.tone);
+    });
+  }
+
+  workspace.addChangeListener(function (event) {
+    if (!event) return;
+    if (event.type === Blockly.Events.BLOCK_DRAG) {
+      liveLayer.classList.toggle('is-muted', !!event.isStart);
+      if (!event.isStart) scheduleLiveAnchors();
+    } else if (event.type === Blockly.Events.FINISHED_LOADING) {
+      scheduleLiveAnchors();
+    }
+  });
 
 
   window.generateRobotPayload = generateRobotPayload;
@@ -4227,7 +5540,10 @@
     } finally {
       isProgrammaticLoad = false;
       workspaceInitialized = true;
+      scheduleLiveAnchors();
+      syncLiveImuSubscription();
       refreshUploadButton();
+      if (lastLiveData && atomOnline && liveUserEnabled) applyLiveTelemetry(lastLiveData);
     }
   }
 

@@ -15,6 +15,7 @@
 #include "esp_wifi.h"
 #include <freertos/semphr.h>
 #include <stdarg.h>
+#include <sys/select.h>
 #include "demo_program.h"
 #include "runtime.h"
 
@@ -47,6 +48,8 @@ static const char *AP_SSID = "Atom-Studio";
 Adafruit_NeoPixel matrix(NUM_LEDS, MATRIX_PIN, NEO_GRB + NEO_KHZ800);
 ControllerPtr myController = nullptr;
 WebServer server(80);
+WiFiServer liveServer(81);
+WiFiClient liveClient;
 Preferences prefs;
 ProgramRuntime robot;
 
@@ -81,6 +84,14 @@ size_t homeNetIndex = 0;
 float batteryVolts = -1;
 float batteryAmps = 0;  // INA226: po korekcie znaku + = ładowanie (Rshunt 0.02 Ω)
 unsigned long matrixHoldUntil = 0;
+bool showingUsbOffX = false;
+uint16_t liveBtnLatch = 0;
+bool liveAtomLatch = false;
+bool liveWantsImu = false;
+unsigned long livePollImuUntil = 0;
+unsigned long liveLastSendMs = 0;
+unsigned long liveBlockedSinceMs = 0;
+uint32_t liveLastHash = 0;
 
 // Dwa oddzielne pierścienie logów:
 // - sysRing: zdarzenia krytyczne i systemowe (zapisywane atomowo do /session.log)
@@ -993,7 +1004,7 @@ void handleStatus() {
              "\"boot\":%lu,\"nvsFree\":%u,"
              "\"fsOk\":%s,\"fsTotal\":%u,\"fsFree\":%u,"
              "\"progSaved\":%s,\"progBytes\":%u,\"progHash\":%s%s%s,"
-             "\"savedBytes\":%u,\"savedHash\":%s%s%s}",
+             "\"savedBytes\":%u,\"savedHash\":%s%s%s,\"livePort\":81}",
              padConnected() ? "true" : "false",
              model[0] ? "\"" : "",
              model[0] ? model : "null",
@@ -1024,6 +1035,189 @@ void handleStatus() {
              savedProgHash[0] ? savedProgHash : "null",
              savedProgHash[0] ? "\"" : "");
     sendJson(200, body);
+}
+
+uint16_t currentBtnMask() {
+    if (!padSnap.connected) return 0;
+    uint16_t mask = 0;
+    for (int i = 0; i < BTN_COUNT; i++) {
+        if (btnStable[i]) mask |= (uint16_t)(1u << i);
+    }
+    return mask;
+}
+
+size_t formatLiveJson(char *out, size_t cap, bool includeImu) {
+    uint16_t b = currentBtnMask();
+    uint16_t bl = (uint16_t)(liveBtnLatch | b);
+    int ab = atomPressed ? 1 : 0;
+    int abl = (liveAtomLatch || atomPressed) ? 1 : 0;
+    int ax0 = padSnap.connected ? padSnap.axis[0] : 0;
+    int ax1 = padSnap.connected ? padSnap.axis[1] : 0;
+    int ax2 = padSnap.connected ? padSnap.axis[2] : 0;
+    int ax3 = padSnap.connected ? padSnap.axis[3] : 0;
+    float tk = std::isfinite(loopTickSec) ? loopTickSec : 0.01f;
+    const char *mxIcon = robot.lastIcon[0] ? robot.lastIcon : "EMPTY";
+    const char *mxColor = robot.lastColor[0] ? robot.lastColor : "GREEN";
+    if (millis() < matrixHoldUntil) {
+        mxIcon = "BT_RESET";
+        mxColor = "PURPLE";
+    } else if (showingUsbOffX) {
+        mxIcon = "USB_OFF";
+        mxColor = "RED";
+    }
+    int n = snprintf(
+        out, cap,
+        "{\"pad\":%d,\"b\":%u,\"bl\":%u,\"ab\":%d,\"abl\":%d,"
+        "\"ax\":[%d,%d,%d,%d],\"tk\":%.3f,"
+        "\"sv\":[%d,%d,%d,%d],\"m\":[%d,%d],"
+        "\"mx\":[\"%s\",\"%s\"],\"h\":\"%s\"",
+        padSnap.connected ? 1 : 0,
+        (unsigned)b, (unsigned)bl, ab, abl,
+        ax0, ax1, ax2, ax3, tk,
+        robot.sentServo[0] < 0 ? -1 : robot.sentServo[0],
+        robot.sentServo[1] < 0 ? -1 : robot.sentServo[1],
+        robot.sentServo[2] < 0 ? -1 : robot.sentServo[2],
+        robot.sentServo[3] < 0 ? -1 : robot.sentServo[3],
+        robot.lastMotorLog[0], robot.lastMotorLog[1],
+        mxIcon, mxColor, ramProgHash);
+    if (n < 0 || (size_t)n >= cap) return 0;
+    size_t pos = (size_t)n;
+    if (imuOk && includeImu && pos + 64 < cap) {
+        int m = snprintf(
+            out + pos, cap - pos,
+            ",\"t\":[%.1f,%.1f,%.1f],\"g\":[%.1f,%.1f,%.1f]",
+            std::isfinite(tiltDeg[0]) ? tiltDeg[0] : 0.0f,
+            std::isfinite(tiltDeg[1]) ? tiltDeg[1] : 0.0f,
+            std::isfinite(tiltDeg[2]) ? tiltDeg[2] : 0.0f,
+            std::isfinite(gyroDps[0]) ? gyroDps[0] : 0.0f,
+            std::isfinite(gyroDps[1]) ? gyroDps[1] : 0.0f,
+            std::isfinite(gyroDps[2]) ? gyroDps[2] : 0.0f);
+        if (m > 0 && pos + (size_t)m < cap) pos += (size_t)m;
+    }
+    if (pos + 8 < cap) {
+        pos += (size_t)snprintf(out + pos, cap - pos, ",\"v\":{");
+        bool firstVar = true;
+        for (const auto &slot : robot.vars) {
+            if (!slot.used || !slot.name[0]) continue;
+            if (pos + 48 >= cap) break;
+            if (!firstVar) out[pos++] = ',';
+            firstVar = false;
+            out[pos++] = '"';
+            for (const char *p = slot.name; *p && pos + 24 < cap; p++) {
+                if (*p == '"' || *p == '\\') out[pos++] = '\\';
+                if ((uint8_t)*p >= 0x20) out[pos++] = *p;
+            }
+            float val = std::isfinite(slot.value) ? slot.value : 0.0f;
+            int m = snprintf(out + pos, cap - pos, "\":%.2f", val);
+            if (m > 0 && pos + (size_t)m < cap) pos += (size_t)m;
+        }
+        if (pos + 3 < cap) {
+            out[pos++] = '}';
+            out[pos++] = '}';
+            out[pos] = '\0';
+        }
+    }
+    return pos;
+}
+
+void handleLiveSnapshot() {
+    bool reqImu = server.hasArg("imu") && server.arg("imu") == "1";
+    if (reqImu) livePollImuUntil = millis() + 2500;
+    char body[480];
+    formatLiveJson(body, sizeof(body), robot.programUsesImu || reqImu);
+    liveBtnLatch = 0;
+    liveAtomLatch = false;
+    sendJson(200, body);
+}
+
+bool socketWritableNow(int fd) {
+    if (fd < 0) return false;
+    fd_set wfds;
+    FD_ZERO(&wfds);
+    FD_SET(fd, &wfds);
+    struct timeval tv;
+    tv.tv_sec = 0;
+    tv.tv_usec = 0;
+    return select(fd + 1, nullptr, &wfds, nullptr, &tv) > 0;
+}
+
+void serviceLiveSse() {
+    WiFiClient incoming = liveServer.accept();
+    if (incoming) {
+        if (liveClient) liveClient.stop();
+        liveClient = incoming;
+        liveClient.setNoDelay(true);
+        liveWantsImu = false;
+
+        char reqLine[96] = "";
+        size_t rlen = 0;
+        unsigned long t0 = millis();
+        while (liveClient.connected() && millis() - t0 < 15) {
+            if (!liveClient.available()) {
+                delay(1);
+                continue;
+            }
+            char c = (char)liveClient.read();
+            if (c == '\n') break;
+            if (c != '\r' && rlen + 1 < sizeof(reqLine)) reqLine[rlen++] = c;
+        }
+        reqLine[rlen] = '\0';
+        if (strstr(reqLine, "imu=1") != nullptr) liveWantsImu = true;
+        while (liveClient.available()) liveClient.read();
+
+        static const char SSE_HDR[] =
+            "HTTP/1.1 200 OK\r\n"
+            "Content-Type: text/event-stream\r\n"
+            "Cache-Control: no-cache\r\n"
+            "Access-Control-Allow-Origin: *\r\n"
+            "Connection: keep-alive\r\n\r\n";
+        liveClient.write((const uint8_t *)SSE_HDR, sizeof(SSE_HDR) - 1);
+        liveLastSendMs = 0;
+        liveLastHash = 0;
+        liveBlockedSinceMs = 0;
+    }
+
+    if (!liveClient) return;
+    if (!liveClient.connected()) {
+        liveClient.stop();
+        liveWantsImu = false;
+        return;
+    }
+
+    unsigned long now = millis();
+    if (liveLastSendMs != 0 && now - liveLastSendMs < 100) return;
+
+    char json[480];
+    size_t jlen = formatLiveJson(json, sizeof(json), robot.programUsesImu || liveWantsImu);
+    if (!jlen) return;
+
+    uint32_t h = fnv1a32((const uint8_t *)json, jlen);
+    bool changed = (liveLastSendMs == 0) || (h != liveLastHash);
+    if (!changed && now - liveLastSendMs < 500) return;
+
+    if (!socketWritableNow(liveClient.fd())) {
+        if (liveBlockedSinceMs == 0) liveBlockedSinceMs = now;
+        else if (now - liveBlockedSinceMs > 1500) {
+            liveClient.stop();
+            liveWantsImu = false;
+        }
+        return;
+    }
+
+    char frame[500];
+    int flen = snprintf(frame, sizeof(frame), "data: %s\n\n", json);
+    if (flen <= 0 || (size_t)flen >= sizeof(frame)) return;
+    size_t sent = liveClient.write((const uint8_t *)frame, (size_t)flen);
+    if (sent != (size_t)flen) {
+        liveClient.stop();
+        liveWantsImu = false;
+        return;
+    }
+    liveLastSendMs = now;
+    liveLastHash = h;
+    liveBlockedSinceMs = 0;
+    liveBtnLatch = 0;
+    liveAtomLatch = false;
 }
 
 static String uploadRawBody;
@@ -1615,6 +1809,8 @@ void setup() {
 
     server.on("/api/status", HTTP_GET, handleStatus);
     server.on("/api/status", HTTP_OPTIONS, handleOptions);
+    server.on("/api/live", HTTP_GET, handleLiveSnapshot);
+    server.on("/api/live", HTTP_OPTIONS, handleOptions);
     server.on("/api/upload", HTTP_POST, handleUpload, handleUploadRaw);
     server.on("/api/upload", HTTP_OPTIONS, handleOptions);
     server.on("/api/program", HTTP_GET, handleProgram);
@@ -1627,6 +1823,8 @@ void setup() {
     server.on("/", HTTP_GET, handleEditorRoot);
     if (editorOk) server.serveStatic("/", LittleFS, "/");
     server.begin();
+    liveServer.begin();
+    liveServer.setNoDelay(true);
 
     loadStoredOrDemo();
     saveLog();
@@ -1688,19 +1886,24 @@ void loop() {
     drainBtNotes();
     pollPadButtons();
     pollButton();
+    liveBtnLatch |= currentBtnMask();
+    if (atomPressed) liveAtomLatch = true;
+    serviceLiveSse();
     serviceHomeWifi();
 
     static unsigned long lastTick = 0;
     static unsigned long lastProgramUs = 0;
     static unsigned long lastVolt = 0;
     static unsigned long lastLog = 0;
-    static bool showingUsbOffX = false;
 
     // Z padem: pętla programu co 5 ms, bez pada: 10 ms.
     unsigned long frameMs = padSnap.connected ? 5 : 10;
     if (now - lastTick >= frameMs) {
         lastTick = now;
-        if (robot.programUsesImu) pollImu();
+        bool wantImu = robot.programUsesImu ||
+                       (liveWantsImu && liveClient && liveClient.connected()) ||
+                       (now < livePollImuUntil);
+        if (wantImu) pollImu();
         // Hint USB+OFF tylko bez pada (matrix.show psuje BT).
         if (now >= matrixHoldUntil) {
             bool hint = !padSnap.connected && powerHintUsbSwitchOff();
