@@ -387,6 +387,42 @@ void runtimeShellButtons(bool nintendoLayout, const PadRaw& raw, bool out[RUNTIM
     out[11] = raw.right;
 }
 
+void runtimeIdentityButtonMap(uint8_t map[RUNTIME_BUTTONS]) {
+    for (int i = 0; i < RUNTIME_BUTTONS; i++) map[i] = (uint8_t)i;
+}
+
+bool runtimeValidButtonMap(const uint8_t map[RUNTIME_BUTTONS]) {
+    uint16_t seen = 0;
+    for (int i = 0; i < RUNTIME_BUTTONS; i++) {
+        if (map[i] >= RUNTIME_BUTTONS) return false;
+        uint16_t bit = (uint16_t)(1u << map[i]);
+        if (seen & bit) return false;
+        seen |= bit;
+    }
+    return seen == (uint16_t)((1u << RUNTIME_BUTTONS) - 1u);
+}
+
+bool runtimeIsIdentityButtonMap(const uint8_t map[RUNTIME_BUTTONS]) {
+    for (int i = 0; i < RUNTIME_BUTTONS; i++) {
+        if (map[i] != (uint8_t)i) return false;
+    }
+    return true;
+}
+
+void runtimeApplyButtonMap(const bool base[RUNTIME_BUTTONS],
+                           const uint8_t map[RUNTIME_BUTTONS],
+                           bool out[RUNTIME_BUTTONS]) {
+    if (!runtimeValidButtonMap(map)) {
+        for (int i = 0; i < RUNTIME_BUTTONS; i++) out[i] = base[i];
+        return;
+    }
+    bool mapped[RUNTIME_BUTTONS] = {};
+    for (int i = 0; i < RUNTIME_BUTTONS; i++) {
+        if (base[i]) mapped[map[i]] = true;
+    }
+    for (int i = 0; i < RUNTIME_BUTTONS; i++) out[i] = mapped[i];
+}
+
 const char* runtimeButtonName(int index) {
     if (index < 0 || index >= RUNTIME_BUTTONS) return "?";
     return BTN_NAMES[index];

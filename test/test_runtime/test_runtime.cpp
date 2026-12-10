@@ -432,6 +432,57 @@ void test_activate_streamed_program_resets_vars_and_cache() {
     TEST_ASSERT_EQUAL_INT(2, w.bus.servoWrites[0]);
 }
 
+void test_button_remap_validation_and_apply() {
+    uint8_t map[RUNTIME_BUTTONS];
+    runtimeIdentityButtonMap(map);
+    TEST_ASSERT_TRUE(runtimeValidButtonMap(map));
+    TEST_ASSERT_TRUE(runtimeIsIdentityButtonMap(map));
+
+    // Zamiana A<->B, X<->Y oraz L1<->R1 (przypadek 8BitDo w układzie Switch + własna zamiana).
+    map[0] = 1;
+    map[1] = 0;
+    map[2] = 3;
+    map[3] = 2;
+    map[4] = 5;
+    map[5] = 4;
+    TEST_ASSERT_TRUE(runtimeValidButtonMap(map));
+    TEST_ASSERT_FALSE(runtimeIsIdentityButtonMap(map));
+
+    bool base[RUNTIME_BUTTONS] = {};
+    bool out[RUNTIME_BUTTONS] = {};
+    base[1] = true;  // fizyczny slot B -> logiczny A
+    base[3] = true;  // fizyczny slot Y -> logiczny X
+    base[4] = true;  // fizyczny slot L1 -> logiczny R1
+    base[8] = true;  // UP bez zmian
+    runtimeApplyButtonMap(base, map, out);
+    TEST_ASSERT_TRUE(out[0]);
+    TEST_ASSERT_FALSE(out[1]);
+    TEST_ASSERT_TRUE(out[2]);
+    TEST_ASSERT_FALSE(out[3]);
+    TEST_ASSERT_FALSE(out[4]);
+    TEST_ASSERT_TRUE(out[5]);
+    TEST_ASSERT_TRUE(out[8]);
+
+    // Wywołanie w miejscu (base == out) też jest bezpieczne.
+    runtimeApplyButtonMap(base, map, base);
+    TEST_ASSERT_TRUE(base[0]);
+    TEST_ASSERT_FALSE(base[1]);
+    TEST_ASSERT_TRUE(base[2]);
+    TEST_ASSERT_TRUE(base[5]);
+
+    // Błędna mapa (duplikat albo spoza zakresu) -> bezpieczny fallback do tożsamości.
+    uint8_t dup[RUNTIME_BUTTONS] = {0, 0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11};
+    uint8_t oor[RUNTIME_BUTTONS] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 99};
+    TEST_ASSERT_FALSE(runtimeValidButtonMap(dup));
+    TEST_ASSERT_FALSE(runtimeValidButtonMap(oor));
+
+    bool rawIn[RUNTIME_BUTTONS] = {};
+    rawIn[1] = true;
+    runtimeApplyButtonMap(rawIn, dup, out);
+    TEST_ASSERT_FALSE(out[0]);
+    TEST_ASSERT_TRUE(out[1]);
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_demo_dot_until_atom_button);
@@ -449,5 +500,6 @@ int main() {
     RUN_TEST(test_imu_tick_and_program_flag);
     RUN_TEST(test_matrix_chicken_unknown_and_smile_default);
     RUN_TEST(test_activate_streamed_program_resets_vars_and_cache);
+    RUN_TEST(test_button_remap_validation_and_apply);
     return UNITY_END();
 }

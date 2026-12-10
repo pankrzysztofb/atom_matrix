@@ -198,7 +198,7 @@
       min-block-size: 24px;
       transition: transform 0.12s ease, background 0.15s ease, box-shadow 0.15s ease;
     }
-    :where(.btn, .icon-btn, .toast-close, .draft-btn, .live-dirty-pill, .chip-btn):focus-visible {
+    :where(.btn, .icon-btn, .toast-close, .draft-btn, .live-dirty-pill, .chip-btn, .pad-remap-toggle, .pad-mini-btn, .pad-key):focus-visible {
       outline: 3px solid #0f766e;
       outline-offset: 2px;
     }
@@ -321,6 +321,12 @@
       padding-bottom: 9px;
       border-bottom: 1px solid #e2e8f0;
     }
+    .pad-pop-head-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex: 0 0 auto;
+    }
     .pad-pop-title {
       display: flex;
       align-items: center;
@@ -335,6 +341,102 @@
       text-overflow: ellipsis;
       white-space: nowrap;
     }
+    .pad-remap-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      border: 1px solid #cbd5e1;
+      border-radius: 9px;
+      background: #f8fafc;
+      color: #334155;
+      font-family: inherit;
+      font-size: 11.5px;
+      font-weight: 800;
+      padding: 4px 9px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+    }
+    .pad-remap-toggle:hover:not(:disabled) {
+      background: #e2e8f0;
+      border-color: #94a3b8;
+    }
+    .pad-remap-toggle[aria-pressed="true"] {
+      background: #0d9488;
+      border-color: #0f766e;
+      color: #ffffff;
+    }
+    .pad-remap-toggle[aria-pressed="true"]:hover:not(:disabled) {
+      background: #0f766e;
+    }
+    .pad-remap-toggle:disabled {
+      opacity: 0.48;
+      cursor: not-allowed;
+    }
+    .pad-remap-toggle svg {
+      width: 13px;
+      height: 13px;
+      flex: 0 0 auto;
+    }
+    .pad-remap-bar {
+      margin-top: 9px;
+      padding: 8px 10px;
+      border-radius: 11px;
+      background: #f0fdfa;
+      border: 1px solid #99f6e4;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .pad-remap-bar[hidden] { display: none !important; }
+    .pad-remap-hint {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: #115e59;
+      line-height: 1.35;
+    }
+    .pad-remap-actions {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .pad-remap-btns {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .pad-mini-btn {
+      border: 1px solid #5eead4;
+      border-radius: 8px;
+      background: #ffffff;
+      color: #0f766e;
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 800;
+      padding: 4px 8px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.12s ease, border-color 0.12s ease;
+    }
+    .pad-mini-btn:hover:not(:disabled) {
+      background: #ccfbf1;
+      border-color: #14b8a6;
+    }
+    .pad-mini-btn:disabled {
+      opacity: 0.45;
+      cursor: default;
+    }
+    .pad-remap-state {
+      font-size: 11px;
+      font-weight: 800;
+      color: #0f766e;
+      white-space: nowrap;
+    }
+    .pad-remap-state.is-warn { color: #b45309; }
+    .pad-remap-state.is-error { color: #dc2626; }
     .pad-pop-notice {
       margin-top: 9px;
       padding: 7px 10px;
@@ -368,9 +470,13 @@
       border-radius: 14px;
       background: #f8fafc;
       border: 1px solid #e2e8f0;
-      transition: opacity 0.16s ease;
+      transition: opacity 0.16s ease, border-color 0.16s ease, background 0.16s ease;
     }
     .pad-shell.is-dim { opacity: 0.45; }
+    .pad-shell.is-remap {
+      border-color: #5eead4;
+      background: #f7fefc;
+    }
     .pad-shoulders {
       display: flex;
       justify-content: space-between;
@@ -391,7 +497,7 @@
       color: #334155;
       font-size: 12px;
       font-weight: 800;
-      transition: background 0.06s linear, border-color 0.06s linear, color 0.06s linear, transform 0.06s linear;
+      transition: background 0.06s linear, border-color 0.06s linear, color 0.06s linear, transform 0.06s linear, box-shadow 0.08s ease;
     }
     .pad-key.is-shoulder {
       min-width: 42px;
@@ -410,12 +516,61 @@
       border-radius: 7px;
       font-size: 11px;
     }
+    .pad-key.is-remapped {
+      border-color: #14b8a6;
+      background: #f0fdfa;
+      color: #0f766e;
+    }
+    .pad-shell.is-remap .pad-key {
+      cursor: grab;
+      touch-action: none;
+      border-style: dashed;
+      border-color: #0d9488;
+    }
+    .pad-shell.is-remap .pad-key:hover {
+      background: #ecfeff;
+      border-style: solid;
+    }
+    .pad-key.is-selected {
+      border-style: solid !important;
+      border-color: #0f766e !important;
+      background: #ccfbf1 !important;
+      color: #0f766e !important;
+      box-shadow: 0 0 0 3px rgba(13, 148, 136, 0.25);
+      transform: scale(1.06);
+    }
+    .pad-key.is-dragging {
+      opacity: 0.35;
+      transform: scale(0.92);
+    }
+    .pad-key.is-drop-target {
+      border-style: solid !important;
+      border-color: #0d9488 !important;
+      background: #ccfbf1 !important;
+      color: #0f766e !important;
+      box-shadow: 0 0 0 4px rgba(20, 184, 166, 0.34);
+      transform: scale(1.12);
+    }
     .pad-key.is-on {
       background: #10b981;
       border-color: #059669;
+      border-style: solid;
       color: #ffffff;
       transform: scale(0.94);
       box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.22);
+    }
+    .pad-drag-ghost {
+      position: fixed;
+      left: 0;
+      top: 0;
+      z-index: 95;
+      pointer-events: none;
+      background: #0d9488;
+      border: 2px solid #0f766e;
+      color: #ffffff;
+      box-shadow: 0 10px 24px rgba(15, 23, 42, 0.26);
+      transform: translate3d(-9999px, -9999px, 0);
+      will-change: transform;
     }
     .pad-main {
       display: grid;
@@ -513,6 +668,19 @@
       color: #64748b;
       font-weight: 600;
     }
+    .pad-custom-badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: #f0fdfa;
+      border: 1px solid #99f6e4;
+      color: #0f766e;
+      font-size: 10.5px;
+      font-weight: 800;
+      white-space: nowrap;
+    }
+    .pad-custom-badge[hidden] { display: none !important; }
     .pad-atom-pill {
       display: inline-flex;
       align-items: center;
@@ -1315,21 +1483,37 @@
         <span class="dot off" id="padPopDot"></span>
         <span id="padPopName">Podgląd pada</span>
       </div>
-      <button type="button" class="icon-btn" onclick="closePadPopover()" aria-label="Zamknij podgląd pada">×</button>
+      <div class="pad-pop-head-actions">
+        <button type="button" id="padRemapToggleBtn" class="pad-remap-toggle" onclick="togglePadRemapMode()" aria-pressed="false" disabled title="Podłącz pada, aby zmienić przypisanie przycisków">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 3 4 4-4 4"/><path d="M20 7H4"/><path d="m8 21-4-4 4-4"/><path d="M4 17h16"/></svg>
+          <span id="padRemapToggleText">Zamień</span>
+        </button>
+        <button type="button" class="icon-btn" onclick="closePadPopover()" aria-label="Zamknij podgląd pada">×</button>
+      </div>
     </div>
     <div id="padPopNotice" class="pad-pop-notice" hidden>
       <span id="padPopNoticeText"></span>
       <button type="button" id="padPopEnableLiveBtn" hidden onclick="toggleLiveView()">Włącz NA ŻYWO</button>
     </div>
+    <div id="padRemapBar" class="pad-remap-bar" hidden>
+      <div id="padRemapHint" class="pad-remap-hint">Przeciągnij przycisk na inny, żeby zamienić (albo kliknij dwa).</div>
+      <div class="pad-remap-actions">
+        <div class="pad-remap-btns">
+          <button type="button" id="padSwapAbxyBtn" class="pad-mini-btn" onclick="swapPadAbxy()" title="Zamień miejscami A⇄B oraz X⇄Y (układ Switch / Xbox)">A⇄B · X⇄Y</button>
+          <button type="button" id="padResetMapBtn" class="pad-mini-btn" onclick="resetPadMap()" title="Przywróć domyślny układ tego pada" disabled>Resetuj</button>
+        </div>
+        <span id="padRemapState" class="pad-remap-state"></span>
+      </div>
+    </div>
     <div id="padPopShell" class="pad-shell">
       <div class="pad-shoulders">
         <div class="pad-shoulder-pair">
-          <span class="pad-key is-shoulder" data-pad-btn="L2">L2</span>
-          <span class="pad-key is-shoulder" data-pad-btn="L1">L1</span>
+          <span class="pad-key is-shoulder" data-pad-slot="6" data-pad-btn="L2">L2</span>
+          <span class="pad-key is-shoulder" data-pad-slot="4" data-pad-btn="L1">L1</span>
         </div>
         <div class="pad-shoulder-pair">
-          <span class="pad-key is-shoulder" data-pad-btn="R1">R1</span>
-          <span class="pad-key is-shoulder" data-pad-btn="R2">R2</span>
+          <span class="pad-key is-shoulder" data-pad-slot="5" data-pad-btn="R1">R1</span>
+          <span class="pad-key is-shoulder" data-pad-slot="7" data-pad-btn="R2">R2</span>
         </div>
       </div>
       <div class="pad-main">
@@ -1347,24 +1531,24 @@
         <div class="pad-side">
           <div class="pad-cross" aria-label="Krzyżak">
             <span></span>
-            <span class="pad-key is-dpad" data-pad-btn="UP">▲</span>
+            <span class="pad-key is-dpad" data-pad-slot="8" data-pad-btn="UP">▲</span>
             <span></span>
-            <span class="pad-key is-dpad" data-pad-btn="LEFT">◀</span>
+            <span class="pad-key is-dpad" data-pad-slot="10" data-pad-btn="LEFT">◀</span>
             <span></span>
-            <span class="pad-key is-dpad" data-pad-btn="RIGHT">▶</span>
+            <span class="pad-key is-dpad" data-pad-slot="11" data-pad-btn="RIGHT">▶</span>
             <span></span>
-            <span class="pad-key is-dpad" data-pad-btn="DOWN">▼</span>
+            <span class="pad-key is-dpad" data-pad-slot="9" data-pad-btn="DOWN">▼</span>
             <span></span>
           </div>
           <div class="pad-face" aria-label="Przyciski A B X Y">
             <span></span>
-            <span class="pad-key is-round" data-pad-btn="Y">Y</span>
+            <span class="pad-key is-round" data-pad-slot="3" data-pad-btn="Y">Y</span>
             <span></span>
-            <span class="pad-key is-round" data-pad-btn="X">X</span>
+            <span class="pad-key is-round" data-pad-slot="2" data-pad-btn="X">X</span>
             <span></span>
-            <span class="pad-key is-round" data-pad-btn="B">B</span>
+            <span class="pad-key is-round" data-pad-slot="1" data-pad-btn="B">B</span>
             <span></span>
-            <span class="pad-key is-round" data-pad-btn="A">A</span>
+            <span class="pad-key is-round" data-pad-slot="0" data-pad-btn="A">A</span>
             <span></span>
           </div>
         </div>
@@ -1383,6 +1567,7 @@
     </div>
     <div class="pad-pop-foot">
       <span id="padAtomPill" class="pad-atom-pill">Przycisk Atoma: —</span>
+      <span id="padMapBadge" class="pad-custom-badge" hidden>Własny układ</span>
       <span>Gałki: −512…511</span>
     </div>
   </section>
@@ -4260,6 +4445,20 @@
     }
   }
 
+  async function robotPostJson(path, payloadObj) {
+    if (activeRobotHost === null) {
+      await robotGet('/api/status', { quietStatus: true });
+    }
+    const postHost = activeRobotHost;
+    const timeoutMs = isPadConnected ? 5000 : 3500;
+    const body = JSON.stringify(payloadObj);
+    return await fetchWithTimeout(postHost + path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: body
+    }, timeoutMs, { path: path });
+  }
+
   function setDot(id, kind) {
     const el = document.getElementById(id);
     if (!el) return;
@@ -4323,6 +4522,7 @@
     currentStatusData = data || null;
     if (!data) {
       isPadConnected = false;
+      syncPadMapFromStatus(null);
       if (currentOnlineState !== false) {
         currentOnlineState = false;
         currentPadState = null;
@@ -4333,6 +4533,7 @@
       if (link) link.textContent = 'Atom: poza siecią';
       if (pad) pad.textContent = 'pad: —';
       renderDiagModalIfOpen();
+      renderPadPopover();
       return;
     }
     isPadConnected = !!data.pad;
@@ -4398,6 +4599,7 @@
       setDot('padDot', 'wait');
       if (pad) pad.textContent = 'pad szuka';
     }
+    syncPadMapFromStatus(data);
     renderDiagModalIfOpen();
     renderPadPopover();
   }
@@ -4803,14 +5005,356 @@
     return (Math.round(v * 10) / 10).toString();
   }
 
-  // ————— Okienko podglądu pada na żywo —————
+  // ————— Okienko podglądu pada na żywo + remapowanie przycisków (per pad) —————
+  const PAD_BTN_NAMES = ['A', 'B', 'X', 'Y', 'L1', 'R1', 'L2', 'R2', 'UP', 'DOWN', 'LEFT', 'RIGHT'];
+  const PAD_BTN_LABELS = ['A', 'B', 'X', 'Y', 'L1', 'R1', 'L2', 'R2', '▲', '▼', '◀', '▶'];
+  const PAD_DEFAULT_MAP = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+
   const padPopoverEl = document.getElementById('padPopover');
   const padKeyNodes = padPopoverEl
-    ? Array.from(padPopoverEl.querySelectorAll('[data-pad-btn]')).map(function (el) {
-        const idx = LIVE_BTN_INDEX[el.getAttribute('data-pad-btn')];
-        return { el: el, bit: idx != null ? (1 << idx) : 0 };
-      })
+    ? Array.from(padPopoverEl.querySelectorAll('[data-pad-slot]')).map(function (el) {
+        const slot = Number(el.getAttribute('data-pad-slot'));
+        return { el: el, slot: Number.isInteger(slot) ? slot : -1 };
+      }).filter(function (item) { return item.slot >= 0 && item.slot < PAD_BTN_NAMES.length; })
     : [];
+
+  let currentPadId = null;
+  let currentPadMap = PAD_DEFAULT_MAP.slice();
+  let padMapSupported = false;
+  let padRemapMode = false;
+  let padRemapSelectedSlot = -1;
+  let padMapSaveInFlight = false;
+  let padMapPendingSave = null;
+  let padMapSaveState = 'idle'; // 'idle' | 'saving' | 'saved' | 'warn' | 'error'
+  let padMapSaveMsg = '';
+  let padMapSaveRevision = 0;
+  let lastLivePadSyncMs = 0;
+  let padDragState = null;
+
+  function isValidPadMap(arr) {
+    if (!Array.isArray(arr) || arr.length !== PAD_BTN_NAMES.length) return false;
+    let seen = 0;
+    for (let i = 0; i < arr.length; i++) {
+      const v = arr[i];
+      if (!Number.isInteger(v) || v < 0 || v >= PAD_BTN_NAMES.length) return false;
+      const bit = 1 << v;
+      if (seen & bit) return false;
+      seen |= bit;
+    }
+    return seen === ((1 << PAD_BTN_NAMES.length) - 1);
+  }
+
+  function isIdentityPadMap(arr) {
+    if (!Array.isArray(arr) || arr.length !== PAD_BTN_NAMES.length) return true;
+    for (let i = 0; i < arr.length; i++) {
+      if (arr[i] !== i) return false;
+    }
+    return true;
+  }
+
+  function cleanupPadDrag() {
+    if (!padDragState) return;
+    if (padDragState.ghost) padDragState.ghost.remove();
+    if (padDragState.sourceEl) padDragState.sourceEl.classList.remove('is-dragging');
+    if (padDragState.targetEl) padDragState.targetEl.classList.remove('is-drop-target');
+    window.removeEventListener('pointermove', onPadKeyPointerMove, true);
+    window.removeEventListener('pointerup', onPadKeyPointerUp, true);
+    window.removeEventListener('pointercancel', onPadKeyPointerCancel, true);
+    padDragState = null;
+  }
+
+  function exitPadRemapMode() {
+    cleanupPadDrag();
+    padRemapMode = false;
+    padRemapSelectedSlot = -1;
+  }
+
+  function syncPadMapFromStatus(data) {
+    if (!data) {
+      currentPadId = null;
+      currentPadMap = PAD_DEFAULT_MAP.slice();
+      padMapSupported = false;
+      padMapPendingSave = null;
+      padMapSaveState = 'idle';
+      padMapSaveMsg = '';
+      exitPadRemapMode();
+      return;
+    }
+    padMapSupported = Array.isArray(data.padMap) && isValidPadMap(data.padMap);
+    const nextPadId = (data.pad && typeof data.padId === 'string' && data.padId) ? data.padId : null;
+    if (nextPadId !== currentPadId) {
+      currentPadId = nextPadId;
+      exitPadRemapMode();
+      padMapPendingSave = null;
+      padMapSaveState = 'idle';
+      padMapSaveMsg = '';
+      if (!nextPadId) {
+        currentPadMap = PAD_DEFAULT_MAP.slice();
+      } else {
+        currentPadMap = padMapSupported ? data.padMap.slice() : PAD_DEFAULT_MAP.slice();
+      }
+      return;
+    }
+    if (padMapSupported && !padMapSaveInFlight && !padMapPendingSave) {
+      currentPadMap = nextPadId ? data.padMap.slice() : PAD_DEFAULT_MAP.slice();
+    }
+  }
+
+  function canRemapPadNow() {
+    return !!(atomOnline && isPadConnected && padMapSupported && currentPadId);
+  }
+
+  async function flushPadMapSave() {
+    if (padMapSaveInFlight || !padMapPendingSave) return;
+    const req = padMapPendingSave;
+    padMapPendingSave = null;
+    padMapSaveInFlight = true;
+    padMapSaveState = 'saving';
+    padMapSaveMsg = 'Zapisywanie…';
+    renderPadPopover();
+    try {
+      const payload = isIdentityPadMap(req.map)
+        ? { padId: req.padId, reset: true }
+        : { padId: req.padId, map: req.map };
+      const res = await robotPostJson('/api/padmap', payload);
+      let data = null;
+      try { data = await res.json(); } catch (e) { data = null; }
+      if (!res.ok || !data || !data.ok) {
+        throw new Error((data && data.error) ? data.error : ('HTTP ' + res.status));
+      }
+      if (currentPadId === req.padId && padMapSaveRevision === req.rev) {
+        if (Array.isArray(data.map) && isValidPadMap(data.map)) {
+          currentPadMap = data.map.slice();
+        }
+        padMapSaveState = data.saved === false ? 'warn' : 'saved';
+        padMapSaveMsg = data.saved === false ? 'Działa (tylko RAM)' : 'Zapisano w Atomie';
+      }
+      atomLogApi.push('info', 'pad', 'remap', {
+        padId: req.padId,
+        map: req.map,
+        custom: !isIdentityPadMap(req.map),
+        saved: data.saved !== false,
+        reason: req.reason
+      });
+    } catch (err) {
+      atomLogApi.push('error', 'pad', 'remap_err', {
+        padId: req.padId,
+        reason: req.reason,
+        error: err && err.message ? err.message : String(err)
+      });
+      if (currentPadId === req.padId && padMapSaveRevision === req.rev && !padMapPendingSave) {
+        currentPadMap = req.prevMap.slice();
+        padMapSaveState = 'error';
+        padMapSaveMsg = 'Nie zapisano';
+        showToast('Nie udało się zapisać układu pada', 'Sprawdź połączenie z Atomem i spróbuj ponownie.', { type: 'error' });
+      }
+    } finally {
+      padMapSaveInFlight = false;
+      renderPadPopover();
+      if (padMapPendingSave) flushPadMapSave();
+    }
+  }
+
+  function commitPadMap(nextMap, reason) {
+    if (!canRemapPadNow() || !isValidPadMap(nextMap)) return;
+    const prevMap = currentPadMap.slice();
+    let changed = false;
+    for (let i = 0; i < nextMap.length; i++) {
+      if (nextMap[i] !== prevMap[i]) {
+        changed = true;
+        break;
+      }
+    }
+    if (!changed) return;
+    currentPadMap = nextMap.slice();
+    padRemapSelectedSlot = -1;
+    padMapSaveRevision += 1;
+    padMapPendingSave = {
+      padId: currentPadId,
+      map: nextMap.slice(),
+      prevMap: prevMap,
+      reason: reason || 'swap',
+      rev: padMapSaveRevision
+    };
+    padMapSaveState = 'saving';
+    padMapSaveMsg = 'Zapisywanie…';
+    renderPadPopover();
+    flushPadMapSave();
+  }
+
+  function swapPadSlots(slotA, slotB) {
+    if (slotA === slotB || slotA < 0 || slotB < 0 ||
+        slotA >= PAD_BTN_NAMES.length || slotB >= PAD_BTN_NAMES.length) return;
+    const next = currentPadMap.slice();
+    const tmp = next[slotA];
+    next[slotA] = next[slotB];
+    next[slotB] = tmp;
+    commitPadMap(next, 'swap');
+  }
+
+  function selectOrSwapPadSlot(slot) {
+    if (!padRemapMode || !canRemapPadNow()) return;
+    if (padRemapSelectedSlot < 0) {
+      padRemapSelectedSlot = slot;
+      renderPadPopover();
+      return;
+    }
+    if (padRemapSelectedSlot === slot) {
+      padRemapSelectedSlot = -1;
+      renderPadPopover();
+      return;
+    }
+    const from = padRemapSelectedSlot;
+    padRemapSelectedSlot = -1;
+    swapPadSlots(from, slot);
+  }
+
+  window.togglePadRemapMode = function () {
+    if (!padRemapMode && !canRemapPadNow()) return;
+    if (padRemapMode) {
+      exitPadRemapMode();
+    } else {
+      padRemapMode = true;
+      padRemapSelectedSlot = -1;
+      padMapSaveState = 'idle';
+      padMapSaveMsg = '';
+    }
+    renderPadPopover();
+  };
+
+  window.swapPadAbxy = function () {
+    if (!canRemapPadNow()) return;
+    const next = currentPadMap.slice();
+    const sA = next.indexOf(0);
+    const sB = next.indexOf(1);
+    const sX = next.indexOf(2);
+    const sY = next.indexOf(3);
+    if (sA >= 0 && sB >= 0) {
+      const t1 = next[sA];
+      next[sA] = next[sB];
+      next[sB] = t1;
+    }
+    if (sX >= 0 && sY >= 0) {
+      const t2 = next[sX];
+      next[sX] = next[sY];
+      next[sY] = t2;
+    }
+    commitPadMap(next, 'abxy');
+  };
+
+  window.resetPadMap = function () {
+    if (!canRemapPadNow()) return;
+    commitPadMap(PAD_DEFAULT_MAP.slice(), 'reset');
+  };
+
+  function findPadDropTarget(clientX, clientY, ignoreSlot) {
+    const padMargin = 5;
+    for (let i = 0; i < padKeyNodes.length; i++) {
+      const item = padKeyNodes[i];
+      if (item.slot === ignoreSlot) continue;
+      const r = item.el.getBoundingClientRect();
+      if (clientX >= r.left - padMargin && clientX <= r.right + padMargin &&
+          clientY >= r.top - padMargin && clientY <= r.bottom + padMargin) {
+        return item;
+      }
+    }
+    return null;
+  }
+
+  function positionPadGhost(ghost, clientX, clientY, w, h) {
+    ghost.style.transform = 'translate3d(' + Math.round(clientX - w / 2) + 'px,' + Math.round(clientY - h / 2) + 'px,0)';
+  }
+
+  function onPadKeyPointerMove(ev) {
+    if (!padDragState || ev.pointerId !== padDragState.pointerId) return;
+    const dx = ev.clientX - padDragState.startX;
+    const dy = ev.clientY - padDragState.startY;
+    if (!padDragState.moved) {
+      if (Math.hypot(dx, dy) < 5) return;
+      padDragState.moved = true;
+      padRemapSelectedSlot = -1;
+      const src = padDragState.sourceEl;
+      src.classList.add('is-dragging');
+      src.classList.remove('is-selected');
+      const rect = src.getBoundingClientRect();
+      const ghost = document.createElement('span');
+      ghost.className = src.className.replace(/\bis-(on|dragging|selected|drop-target)\b/g, '').trim() + ' pad-drag-ghost';
+      ghost.textContent = src.textContent;
+      ghost.style.width = Math.round(rect.width) + 'px';
+      ghost.style.height = Math.round(rect.height) + 'px';
+      document.body.appendChild(ghost);
+      padDragState.ghost = ghost;
+      padDragState.ghostW = rect.width;
+      padDragState.ghostH = rect.height;
+    }
+    ev.preventDefault();
+    positionPadGhost(padDragState.ghost, ev.clientX, ev.clientY, padDragState.ghostW, padDragState.ghostH);
+    const hit = findPadDropTarget(ev.clientX, ev.clientY, padDragState.fromSlot);
+    const nextEl = hit ? hit.el : null;
+    if (padDragState.targetEl !== nextEl) {
+      if (padDragState.targetEl) padDragState.targetEl.classList.remove('is-drop-target');
+      padDragState.targetEl = nextEl;
+      padDragState.targetSlot = hit ? hit.slot : -1;
+      if (nextEl) nextEl.classList.add('is-drop-target');
+    }
+  }
+
+  function onPadKeyPointerUp(ev) {
+    if (!padDragState || ev.pointerId !== padDragState.pointerId) return;
+    const st = padDragState;
+    const hit = st.moved ? findPadDropTarget(ev.clientX, ev.clientY, st.fromSlot) : null;
+    const targetSlot = hit ? hit.slot : st.targetSlot;
+    cleanupPadDrag();
+    if (st.moved) {
+      if (targetSlot >= 0 && targetSlot !== st.fromSlot) {
+        swapPadSlots(st.fromSlot, targetSlot);
+      } else {
+        renderPadPopover();
+      }
+    } else {
+      selectOrSwapPadSlot(st.fromSlot);
+    }
+  }
+
+  function onPadKeyPointerCancel(ev) {
+    if (!padDragState || ev.pointerId !== padDragState.pointerId) return;
+    cleanupPadDrag();
+    renderPadPopover();
+  }
+
+  for (let i = 0; i < padKeyNodes.length; i++) {
+    (function (item) {
+      item.el.addEventListener('pointerdown', function (ev) {
+        if (!padRemapMode || !canRemapPadNow()) return;
+        if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+        ev.preventDefault();
+        cleanupPadDrag();
+        padDragState = {
+          pointerId: ev.pointerId,
+          fromSlot: item.slot,
+          sourceEl: item.el,
+          startX: ev.clientX,
+          startY: ev.clientY,
+          moved: false,
+          ghost: null,
+          ghostW: 0,
+          ghostH: 0,
+          targetEl: null,
+          targetSlot: -1
+        };
+        window.addEventListener('pointermove', onPadKeyPointerMove, true);
+        window.addEventListener('pointerup', onPadKeyPointerUp, true);
+        window.addEventListener('pointercancel', onPadKeyPointerCancel, true);
+      });
+      item.el.addEventListener('keydown', function (ev) {
+        if (!padRemapMode || !canRemapPadNow()) return;
+        if (ev.key === 'Enter' || ev.key === ' ') {
+          ev.preventDefault();
+          selectOrSwapPadSlot(item.slot);
+        }
+      });
+    })(padKeyNodes[i]);
+  }
 
   function positionPadPopover() {
     if (!padPopoverEl || padPopoverEl.hidden) return;
@@ -4833,9 +5377,21 @@
     const enableBtn = document.getElementById('padPopEnableLiveBtn');
     const shell = document.getElementById('padPopShell');
     const atomPill = document.getElementById('padAtomPill');
+    const remapToggleBtn = document.getElementById('padRemapToggleBtn');
+    const remapToggleTxt = document.getElementById('padRemapToggleText');
+    const remapBar = document.getElementById('padRemapBar');
+    const remapHint = document.getElementById('padRemapHint');
+    const resetBtn = document.getElementById('padResetMapBtn');
+    const remapStateEl = document.getElementById('padRemapState');
+    const customBadge = document.getElementById('padMapBadge');
     const live = lastLiveData;
     const liveReady = atomOnline && atomLivePort > 0 && liveUserEnabled;
     const padOn = liveReady && live ? !!live.pad : isPadConnected;
+    const remapAllowed = canRemapPadNow();
+    if (!remapAllowed && padRemapMode) {
+      exitPadRemapMode();
+    }
+    const isCustomMap = padOn && !isIdentityPadMap(currentPadMap);
 
     const padLabelEl = document.getElementById('padLabel');
     if (nameEl) {
@@ -4845,13 +5401,50 @@
       dot.className = !atomOnline ? 'dot off' : (padOn ? 'dot' : 'dot wait');
     }
 
+    if (remapToggleBtn) {
+      remapToggleBtn.disabled = !remapAllowed;
+      remapToggleBtn.setAttribute('aria-pressed', padRemapMode ? 'true' : 'false');
+      if (!atomOnline) {
+        remapToggleBtn.title = 'Połącz się z Atomem, aby zmienić przyciski';
+      } else if (!isPadConnected || !currentPadId) {
+        remapToggleBtn.title = 'Podłącz pada, aby zmienić przypisanie przycisków';
+      } else if (!padMapSupported) {
+        remapToggleBtn.title = 'Ten firmware nie obsługuje remapowania przycisków';
+      } else {
+        remapToggleBtn.title = padRemapMode
+          ? 'Zakończ edycję układu przycisków'
+          : 'Zamień przyciski dla tego pada (zapisane osobno po adresie Bluetooth)';
+      }
+    }
+    if (remapToggleTxt) {
+      remapToggleTxt.textContent = padRemapMode ? 'Gotowe' : 'Zamień';
+    }
+    if (remapBar) remapBar.hidden = !padRemapMode;
+    if (remapHint && padRemapMode) {
+      if (padRemapSelectedSlot >= 0) {
+        const selLabel = PAD_BTN_LABELS[currentPadMap[padRemapSelectedSlot]] || '?';
+        remapHint.textContent = 'Wybrano ' + selLabel + ' — kliknij drugi przycisk, żeby zamienić.';
+      } else {
+        remapHint.textContent = 'Przeciągnij przycisk na inny, żeby zamienić (albo kliknij dwa).';
+      }
+    }
+    if (resetBtn) resetBtn.disabled = !isCustomMap;
+    if (remapStateEl) {
+      remapStateEl.textContent = padMapSaveMsg || (isCustomMap ? 'Własny układ' : 'Domyślny układ');
+      remapStateEl.className = 'pad-remap-state' +
+        (padMapSaveState === 'warn' ? ' is-warn' : (padMapSaveState === 'error' ? ' is-error' : ''));
+    }
+    if (customBadge) {
+      customBadge.hidden = !isCustomMap || padRemapMode;
+    }
+
     let notice = '';
     let showEnable = false;
     if (!atomOnline) {
       notice = 'Atom poza siecią — połącz się, aby zobaczyć odczyty pada.';
-    } else if (!atomLivePort) {
+    } else if (!atomLivePort && !padRemapMode) {
       notice = 'Ten firmware nie wysyła telemetrii na żywo.';
-    } else if (!liveUserEnabled) {
+    } else if (!liveUserEnabled && !padRemapMode) {
       notice = 'Podgląd NA ŻYWO jest wstrzymany.';
       showEnable = true;
     } else if (!padOn) {
@@ -4860,11 +5453,33 @@
     if (noticeEl) noticeEl.hidden = !notice;
     if (noticeTxt) noticeTxt.textContent = notice;
     if (enableBtn) enableBtn.hidden = !showEnable;
-    if (shell) shell.classList.toggle('is-dim', !(liveReady && padOn));
+    if (shell) {
+      shell.classList.toggle('is-dim', !(padOn && (liveReady || padRemapMode)));
+      shell.classList.toggle('is-remap', padRemapMode);
+    }
 
     const mask = (liveReady && live && live.pad) ? (Number(live.bl != null ? live.bl : live.b) || 0) : 0;
     for (let i = 0; i < padKeyNodes.length; i++) {
-      padKeyNodes[i].el.classList.toggle('is-on', (mask & padKeyNodes[i].bit) !== 0);
+      const item = padKeyNodes[i];
+      const logicalIdx = currentPadMap[item.slot];
+      const logicalName = PAD_BTN_NAMES[logicalIdx] || '?';
+      const label = PAD_BTN_LABELS[logicalIdx] || '?';
+      if (item.el.textContent !== label) item.el.textContent = label;
+      if (item.el.getAttribute('data-pad-btn') !== logicalName) {
+        item.el.setAttribute('data-pad-btn', logicalName);
+      }
+      item.el.classList.toggle('is-remapped', padOn && logicalIdx !== item.slot);
+      item.el.classList.toggle('is-selected', padRemapMode && padRemapSelectedSlot === item.slot);
+      item.el.classList.toggle('is-on', (mask & (1 << logicalIdx)) !== 0);
+      if (padRemapMode) {
+        item.el.setAttribute('tabindex', '0');
+        item.el.setAttribute('role', 'button');
+        item.el.setAttribute('aria-label', 'Przycisk ' + label + ' — przeciągnij lub kliknij, aby zamienić');
+      } else {
+        item.el.removeAttribute('tabindex');
+        item.el.removeAttribute('role');
+        item.el.removeAttribute('aria-label');
+      }
     }
 
     const ax = (liveReady && live && live.pad && Array.isArray(live.ax)) ? live.ax : [0, 0, 0, 0];
@@ -4899,6 +5514,7 @@
 
   function closePadPopover() {
     if (!padPopoverEl || padPopoverEl.hidden) return;
+    exitPadRemapMode();
     padPopoverEl.hidden = true;
     const chip = document.getElementById('chipPad');
     if (chip) chip.setAttribute('aria-expanded', 'false');
@@ -4908,6 +5524,7 @@
   window.togglePadPopover = function () {
     if (!padPopoverEl) return;
     const opening = padPopoverEl.hidden;
+    if (!opening) exitPadRemapMode();
     padPopoverEl.hidden = !opening;
     const chip = document.getElementById('chipPad');
     if (chip) chip.setAttribute('aria-expanded', opening ? 'true' : 'false');
@@ -4919,7 +5536,15 @@
 
   document.addEventListener('keydown', function (event) {
     if (event.key === 'Escape' && padPopoverEl && !padPopoverEl.hidden) {
-      closePadPopover();
+      if (padDragState) {
+        cleanupPadDrag();
+        renderPadPopover();
+      } else if (padRemapSelectedSlot >= 0) {
+        padRemapSelectedSlot = -1;
+        renderPadPopover();
+      } else {
+        closePadPopover();
+      }
     }
   });
   window.addEventListener('resize', positionPadPopover);
@@ -4928,6 +5553,10 @@
   function applyLiveTelemetry(live) {
     lastLiveData = live;
     if (live && live.h) lastKnownAtomRamHash = live.h;
+    if (live && live.pad && !currentPadId && Date.now() - lastLivePadSyncMs > 1200) {
+      lastLivePadSyncMs = Date.now();
+      pollStatus();
+    }
     updateHudMiniMatrix(live);
     renderPadPopover();
     refreshUploadButton();

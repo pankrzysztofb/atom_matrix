@@ -55,9 +55,12 @@ ProgramRuntime robot;
 
 static const char *PROGRAM_PATH = "/program.json";
 static const char *PROGRAM_TMP_PATH = "/program.tmp";
+static const char *PADMAPS_PATH = "/padmaps.json";
+static const char *PADMAPS_TMP_PATH = "/padmaps.tmp";
 static const size_t MAX_PROGRAM_BYTES = 12000;
 static const size_t MAX_NVS_FALLBACK_BYTES = 3800;
 static const size_t MIN_FS_MARGIN_BYTES = 8192;
+static const int MAX_PAD_MAPS = 16;
 
 bool editorOk = false;
 bool progSaved = false;
@@ -138,8 +141,18 @@ struct PadSnap {
     int axis[4];
     bool rawBtn[12];
     char model[24];
+    char mac[18];
 };
 PadSnap padSnap;
+
+struct PadMapEntry {
+    char mac[18];
+    uint8_t map[BTN_COUNT];
+};
+PadMapEntry padMaps[MAX_PAD_MAPS];
+int padMapCount = 0;
+uint8_t activePadMap[BTN_COUNT] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11};
+char activePadMac[18] = "";
 
 bool btnStable[BTN_COUNT];
 bool btnLastRaw[BTN_COUNT];
@@ -557,6 +570,53 @@ void formatPadModel(ControllerPtr ctl, char *out, size_t outSize) {
     out[outSize - 1] = '\0';
 }
 
+void formatPadMac(const uint8_t btaddr[6], char out[18]) {
+    snprintf(out, 18, "%02X:%02X:%02X:%02X:%02X:%02X",
+             btaddr[0], btaddr[1], btaddr[2], btaddr[3], btaddr[4], btaddr[5]);
+}
+
+bool normalizePadMac(const char *src, char out[18]) {
+    if (!src || strlen(src) != 17) return false;
+    for (int i = 0; i < 17; i++) {
+        char c = src[i];
+        if ((i % 3) == 2) {
+            if (c != ':') return false;
+            out[i] = ':';
+        } else {
+            if (c >= '0' && c <= '9') out[i] = c;
+            else if (c >= 'A' && c <= 'F') out[i] = c;
+            else if (c >= 'a' && c <= 'f') out[i] = (char)(c - 'a' + 'A');
+            else return false;
+        }
+    }
+    out[17] = '\0';
+    return true;
+}
+
+int findPadMapIndex(const char *mac) {
+    if (!mac || !mac[0]) return -1;
+    for (int i = 0; i < padMapCount; i++) {
+        if (!strcmp(padMaps[i].mac, mac)) return i;
+    }
+    return -1;
+}
+
+void applyPadMapForMac(const char *mac) {
+    int idx = findPadMapIndex(mac);
+    if (idx >= 0 && runtimeValidButtonMap(padMaps[idx].map)) {
+        memcpy(activePadMap, padMaps[idx].map, BTN_COUNT);
+    } else {
+        runtimeIdentityButtonMap(activePadMap);
+    }
+}
+
+void formatPadMapArrayJson(const uint8_t map[BTN_COUNT], char *out, size_t outSize) {
+    snprintf(out, outSize, "[%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u]",
+             (unsigned)map[0], (unsigned)map[1], (unsigned)map[2], (unsigned)map[3],
+             (unsigned)map[4], (unsigned)map[5], (unsigned)map[6], (unsigned)map[7],
+             (unsigned)map[8], (unsigned)map[9], (unsigned)map[10], (unsigned)map[11]);
+}
+
 // Snapshot pada — wołane z btTask zaraz po BP32.update(), pod padLock.
 void snapshotPadFromController() {
     bool connected = myController && myController->isConnected();
@@ -565,9 +625,12 @@ void snapshotPadFromController() {
         memset(padSnap.rawBtn, 0, sizeof(padSnap.rawBtn));
         memset(padSnap.axis, 0, sizeof(padSnap.axis));
         padSnap.model[0] = '\0';
+        padSnap.mac[0] = '\0';
         padSnap.battery = 0;
         return;
     }
+    ControllerProperties props = myController->getProperties();
+    formatPadMac(props.btaddr, padSnap.mac);
     formatPadModel(myController, padSnap.model, sizeof(padSnap.model));
     padSnap.battery = myController->battery();
     padSnap.axis[0] = myController->axisX();
@@ -593,6 +656,42 @@ void snapshotPadFromController() {
     raw.left = dpad & DPAD_LEFT;
     raw.right = dpad & DPAD_RIGHT;
     runtimeShellButtons(nintendo, raw, padSnap.rawBtn);
+}
+
+void syncActivePadMap() {
+    bool connected = false;
+    char mac[18] = "";
+    if (padLock && xSemaphoreTake(padLock, pdMS_TO_TICKS(2)) == pdTRUE) {
+        connected = padSnap.connected;
+        if (connected) {
+            strncpy(mac, padSnap.mac, sizeof(mac) - 1);
+            mac[sizeof(mac) - 1] = '\0';
+        }
+        xSemaphoreGive(padLock);
+    } else if (!padLock) {
+        connected = padSnap.connected;
+        if (connected) {
+            strncpy(mac, padSnap.mac, sizeof(mac) - 1);
+            mac[sizeof(mac) - 1] = '\0';
+        }
+    } else {
+        return;
+    }
+    if (!connected) {
+        if (activePadMac[0] != '\0') {
+            activePadMac[0] = '\0';
+            runtimeIdentityButtonMap(activePadMap);
+        }
+        return;
+    }
+    if (strcmp(mac, activePadMac) != 0) {
+        strncpy(activePadMac, mac, sizeof(activePadMac) - 1);
+        activePadMac[sizeof(activePadMac) - 1] = '\0';
+        applyPadMapForMac(activePadMac);
+        if (!runtimeIsIdentityButtonMap(activePadMap)) {
+            noteSysf(false, "PADMAP load %s", activePadMac);
+        }
+    }
 }
 
 void drainBtNotes() {
@@ -628,9 +727,11 @@ void pollPadButtons() {
         }
         return;
     }
+    bool mapped[BTN_COUNT];
+    runtimeApplyButtonMap(padSnap.rawBtn, activePadMap, mapped);
     for (int i = 0; i < BTN_COUNT; i++) {
         if (btnStable[i]) lastMotionActivityMs = now;
-        bool raw = padSnap.rawBtn[i];
+        bool raw = mapped[i];
         if (raw == btnLastRaw[i]) continue;
         lastMotionActivityMs = now;
         unsigned long held = now - btnChangeAt[i];
@@ -971,6 +1072,146 @@ void loadStoredOrDemo() {
     Serial.println("Program demo: zielona kropka, przycisk Atoma -> czerwone serce");
 }
 
+bool parsePadMapsJson(const String &body) {
+    JsonDocument doc;
+    if (deserializeJson(doc, body) != DeserializationError::Ok || !doc.is<JsonObject>()) {
+        return false;
+    }
+    padMapCount = 0;
+    JsonObject obj = doc.as<JsonObject>();
+    for (JsonPair kv : obj) {
+        if (padMapCount >= MAX_PAD_MAPS) break;
+        char mac[18];
+        if (!normalizePadMac(kv.key().c_str(), mac)) continue;
+        if (!kv.value().is<JsonArray>()) continue;
+        JsonArray arr = kv.value().as<JsonArray>();
+        if (arr.size() != BTN_COUNT) continue;
+        uint8_t candidate[BTN_COUNT];
+        bool ok = true;
+        for (int i = 0; i < BTN_COUNT; i++) {
+            int v = arr[i] | -1;
+            if (v < 0 || v >= BTN_COUNT) {
+                ok = false;
+                break;
+            }
+            candidate[i] = (uint8_t)v;
+        }
+        if (!ok || !runtimeValidButtonMap(candidate) || runtimeIsIdentityButtonMap(candidate)) continue;
+        strncpy(padMaps[padMapCount].mac, mac, sizeof(padMaps[padMapCount].mac) - 1);
+        padMaps[padMapCount].mac[sizeof(padMaps[padMapCount].mac) - 1] = '\0';
+        memcpy(padMaps[padMapCount].map, candidate, BTN_COUNT);
+        padMapCount++;
+    }
+    return true;
+}
+
+bool savePadMaps() {
+    String body = "{";
+    char arrBuf[48];
+    for (int i = 0; i < padMapCount; i++) {
+        if (i > 0) body += ',';
+        body += '"';
+        body += padMaps[i].mac;
+        body += "\":";
+        formatPadMapArrayJson(padMaps[i].map, arrBuf, sizeof(arrBuf));
+        body += arrBuf;
+    }
+    body += '}';
+
+    if (!editorOk) {
+        editorOk = LittleFS.begin(false);
+    }
+    if (editorOk) {
+        if (LittleFS.exists(PADMAPS_TMP_PATH)) LittleFS.remove(PADMAPS_TMP_PATH);
+        File tmp = LittleFS.open(PADMAPS_TMP_PATH, "w");
+        if (!tmp) return false;
+        size_t written = tmp.write((const uint8_t *)body.c_str(), body.length());
+        tmp.flush();
+        tmp.close();
+        if (written != body.length()) {
+            LittleFS.remove(PADMAPS_TMP_PATH);
+            return false;
+        }
+        bool renamed = LittleFS.rename(PADMAPS_TMP_PATH, PADMAPS_PATH);
+        if (!renamed && LittleFS.exists(PADMAPS_PATH)) {
+            LittleFS.remove(PADMAPS_PATH);
+            renamed = LittleFS.rename(PADMAPS_TMP_PATH, PADMAPS_PATH);
+        }
+        if (!renamed) {
+            LittleFS.remove(PADMAPS_TMP_PATH);
+            return false;
+        }
+        updateFsStats();
+        return true;
+    }
+    if (!prefs.begin("atom", false)) return false;
+    size_t w = prefs.putString("padmaps", body);
+    cachedNvsFree = prefs.freeEntries();
+    prefs.end();
+    return w == body.length();
+}
+
+void loadPadMaps() {
+    padMapCount = 0;
+    runtimeIdentityButtonMap(activePadMap);
+    if (editorOk) {
+        String saved;
+        if (readFileToString(PADMAPS_PATH, saved) && parsePadMapsJson(saved)) {
+            if (LittleFS.exists(PADMAPS_TMP_PATH)) LittleFS.remove(PADMAPS_TMP_PATH);
+            if (padMapCount > 0) noteSysf(false, "PADMAP loaded=%d fs", padMapCount);
+            return;
+        }
+        if (LittleFS.exists(PADMAPS_TMP_PATH) && readFileToString(PADMAPS_TMP_PATH, saved) && parsePadMapsJson(saved)) {
+            if (LittleFS.exists(PADMAPS_PATH)) LittleFS.remove(PADMAPS_PATH);
+            LittleFS.rename(PADMAPS_TMP_PATH, PADMAPS_PATH);
+            if (padMapCount > 0) noteSysf(false, "PADMAP recovered=%d fs", padMapCount);
+            return;
+        }
+    }
+    String fromNvs;
+    if (prefs.begin("atom", true)) {
+        if (prefs.isKey("padmaps")) fromNvs = prefs.getString("padmaps", "");
+        prefs.end();
+    }
+    if (fromNvs.length() > 0 && parsePadMapsJson(fromNvs)) {
+        if (padMapCount > 0) noteSysf(false, "PADMAP loaded=%d nvs", padMapCount);
+    }
+}
+
+bool setPadMapEntry(const char *mac, const uint8_t map[BTN_COUNT], bool &savedOut) {
+    if (!mac || !mac[0] || !runtimeValidButtonMap(map)) {
+        savedOut = false;
+        return false;
+    }
+    int idx = findPadMapIndex(mac);
+    if (runtimeIsIdentityButtonMap(map)) {
+        if (idx >= 0) {
+            for (int i = idx; i + 1 < padMapCount; i++) {
+                padMaps[i] = padMaps[i + 1];
+            }
+            padMapCount--;
+        }
+    } else if (idx >= 0) {
+        memcpy(padMaps[idx].map, map, BTN_COUNT);
+    } else {
+        if (padMapCount >= MAX_PAD_MAPS) {
+            for (int i = 0; i + 1 < MAX_PAD_MAPS; i++) {
+                padMaps[i] = padMaps[i + 1];
+            }
+            padMapCount = MAX_PAD_MAPS - 1;
+        }
+        strncpy(padMaps[padMapCount].mac, mac, sizeof(padMaps[padMapCount].mac) - 1);
+        padMaps[padMapCount].mac[sizeof(padMaps[padMapCount].mac) - 1] = '\0';
+        memcpy(padMaps[padMapCount].map, map, BTN_COUNT);
+        padMapCount++;
+    }
+    if (activePadMac[0] && !strcmp(activePadMac, mac)) {
+        memcpy(activePadMap, map, BTN_COUNT);
+    }
+    savedOut = savePadMaps();
+    return true;
+}
+
 bool powerHintUsbSwitchOff();
 
 void handleStatus() {
@@ -989,16 +1230,20 @@ void handleStatus() {
         strncpy(ip, WiFi.localIP().toString().c_str(), sizeof(ip) - 1);
     }
     char model[32] = "";
+    char padMac[18] = "";
     char padBat[8] = "null";
     if (padConnected()) {
         strncpy(model, padSnap.model, sizeof(model) - 1);
+        strncpy(padMac, activePadMac[0] ? activePadMac : padSnap.mac, sizeof(padMac) - 1);
         // 0 = nieznany, 1 = pusta, 255 = pełna.
         uint8_t raw = (uint8_t)padSnap.battery;
         if (raw > 0) snprintf(padBat, sizeof(padBat), "%u", (unsigned)((raw - 1) * 100 / 254));
     }
-    char body[768];
+    char padMapJson[48];
+    formatPadMapArrayJson(activePadMap, padMapJson, sizeof(padMapJson));
+    char body[960];
     snprintf(body, sizeof(body),
-             "{\"pad\":%s,\"model\":%s%s%s,\"padBattery\":%s,\"voltage\":%s,\"current\":%s,\"charging\":%s,"
+             "{\"pad\":%s,\"model\":%s%s%s,\"padId\":%s%s%s,\"padMap\":%s,\"padBattery\":%s,\"voltage\":%s,\"current\":%s,\"charging\":%s,"
              "\"switchHint\":%s,\"motion\":%s,\"imu\":%s,"
              "\"tilt\":[%.1f,%.1f,%.1f],\"ssid\":\"Atom-Studio\",\"ip\":%s%s%s,"
              "\"boot\":%lu,\"nvsFree\":%u,"
@@ -1009,6 +1254,10 @@ void handleStatus() {
              model[0] ? "\"" : "",
              model[0] ? model : "null",
              model[0] ? "\"" : "",
+             padMac[0] ? "\"" : "",
+             padMac[0] ? padMac : "null",
+             padMac[0] ? "\"" : "",
+             padMapJson,
              padBat,
              volt,
              amps,
@@ -1582,6 +1831,108 @@ void handleBtForget() {
     sendJson(200, "{\"ok\":true}");
 }
 
+void handlePadMapGet() {
+    syncActivePadMap();
+    char mapJson[48];
+    formatPadMapArrayJson(activePadMap, mapJson, sizeof(mapJson));
+    char model[32] = "";
+    char padMac[18] = "";
+    if (padConnected()) {
+        strncpy(model, padSnap.model, sizeof(model) - 1);
+        strncpy(padMac, activePadMac[0] ? activePadMac : padSnap.mac, sizeof(padMac) - 1);
+    }
+    bool custom = !runtimeIsIdentityButtonMap(activePadMap);
+    char body[256];
+    snprintf(body, sizeof(body),
+             "{\"ok\":true,\"pad\":%s,\"padId\":%s%s%s,\"model\":%s%s%s,\"map\":%s,\"custom\":%s,\"savedCount\":%d}",
+             padConnected() ? "true" : "false",
+             padMac[0] ? "\"" : "",
+             padMac[0] ? padMac : "null",
+             padMac[0] ? "\"" : "",
+             model[0] ? "\"" : "",
+             model[0] ? model : "null",
+             model[0] ? "\"" : "",
+             mapJson,
+             custom ? "true" : "false",
+             padMapCount);
+    sendJson(200, body);
+}
+
+void handlePadMapPost() {
+    syncActivePadMap();
+    String raw = server.hasArg("plain") ? server.arg("plain") : "";
+    if (raw.length() == 0 || raw.length() > 512) {
+        sendJson(400, "{\"ok\":false,\"error\":\"bad_body\"}");
+        return;
+    }
+    JsonDocument doc;
+    if (deserializeJson(doc, raw) != DeserializationError::Ok || !doc.is<JsonObject>()) {
+        sendJson(400, "{\"ok\":false,\"error\":\"json\"}");
+        return;
+    }
+    char targetMac[18] = "";
+    const char *reqPadId = doc["padId"] | "";
+    if (reqPadId[0]) {
+        if (!normalizePadMac(reqPadId, targetMac)) {
+            sendJson(400, "{\"ok\":false,\"error\":\"invalid_pad_id\"}");
+            return;
+        }
+    } else if (activePadMac[0]) {
+        strncpy(targetMac, activePadMac, sizeof(targetMac) - 1);
+        targetMac[sizeof(targetMac) - 1] = '\0';
+    } else {
+        sendJson(400, "{\"ok\":false,\"error\":\"no_pad\"}");
+        return;
+    }
+
+    uint8_t nextMap[BTN_COUNT];
+    if (doc["reset"] | false) {
+        runtimeIdentityButtonMap(nextMap);
+    } else {
+        if (!doc["map"].is<JsonArray>()) {
+            sendJson(400, "{\"ok\":false,\"error\":\"missing_map\"}");
+            return;
+        }
+        JsonArray arr = doc["map"].as<JsonArray>();
+        if (arr.size() != BTN_COUNT) {
+            sendJson(400, "{\"ok\":false,\"error\":\"invalid_map\"}");
+            return;
+        }
+        for (int i = 0; i < BTN_COUNT; i++) {
+            int v = arr[i] | -1;
+            if (v < 0 || v >= BTN_COUNT) {
+                sendJson(400, "{\"ok\":false,\"error\":\"invalid_map\"}");
+                return;
+            }
+            nextMap[i] = (uint8_t)v;
+        }
+        if (!runtimeValidButtonMap(nextMap)) {
+            sendJson(400, "{\"ok\":false,\"error\":\"invalid_map\"}");
+            return;
+        }
+    }
+
+    bool saved = false;
+    if (!setPadMapEntry(targetMac, nextMap, saved)) {
+        sendJson(400, "{\"ok\":false,\"error\":\"invalid_map\"}");
+        return;
+    }
+    bool custom = !runtimeIsIdentityButtonMap(nextMap);
+    noteSysf(false, "PADMAP %s %s saved=%d", custom ? "set" : "reset", targetMac, saved ? 1 : 0);
+
+    char mapJson[48];
+    formatPadMapArrayJson(nextMap, mapJson, sizeof(mapJson));
+    char resp[224];
+    snprintf(resp, sizeof(resp),
+             "{\"ok\":true,\"saved\":%s,\"padId\":\"%s\",\"map\":%s,\"custom\":%s,\"savedCount\":%d}",
+             saved ? "true" : "false",
+             targetMac,
+             mapJson,
+             custom ? "true" : "false",
+             padMapCount);
+    sendJson(200, resp);
+}
+
 void handleEditorRoot() {
     if (!editorOk) {
         server.send(503, "text/plain", "Edytor nie jest wgrany");
@@ -1820,12 +2171,16 @@ void setup() {
     server.on("/api/btforget", HTTP_POST, handleBtForget);
     server.on("/api/btforget", HTTP_GET, handleBtForget);
     server.on("/api/btforget", HTTP_OPTIONS, handleOptions);
+    server.on("/api/padmap", HTTP_GET, handlePadMapGet);
+    server.on("/api/padmap", HTTP_POST, handlePadMapPost);
+    server.on("/api/padmap", HTTP_OPTIONS, handleOptions);
     server.on("/", HTTP_GET, handleEditorRoot);
     if (editorOk) server.serveStatic("/", LittleFS, "/");
     server.begin();
     liveServer.begin();
     liveServer.setNoDelay(true);
 
+    loadPadMaps();
     loadStoredOrDemo();
     saveLog();
     padLock = xSemaphoreCreateMutex();
@@ -1872,6 +2227,7 @@ void serviceHomeWifi() {
 
 void loop() {
     unsigned long now = millis();
+    syncActivePadMap();
     // HTTP zawsze — Wi-Fi nie jest odcinane przy padzie (co najwyżej rzadziej).
     static unsigned long lastHttp = 0;
     unsigned long httpEvery = padSnap.connected ? 50 : 20;

@@ -39,9 +39,12 @@ def fnv1a_hex(data: bytes) -> str:
     return f"{h:08x}"
 
 
+DEFAULT_PAD_MAP: list[int] = list(range(12))
+
 DEFAULT_STATUS: dict[str, Any] = {
     "pad": False,
     "model": None,
+    "padId": None,
     "padBattery": None,
     "voltage": 4.06,
     "current": -0.145,
@@ -61,6 +64,15 @@ DEFAULT_STATUS: dict[str, Any] = {
 }
 
 
+def is_valid_pad_map(candidate: Any) -> bool:
+    return (
+        isinstance(candidate, list)
+        and len(candidate) == 12
+        and all(isinstance(v, int) and not isinstance(v, bool) for v in candidate)
+        and sorted(candidate) == DEFAULT_PAD_MAP
+    )
+
+
 class MockAtomState:
     def __init__(self) -> None:
         self.lock = threading.Lock()
@@ -75,6 +87,23 @@ class MockAtomState:
             self.upload_mode = "ok"
             self.upload_delay_s = 0.0
             self.upload_requests: list[dict[str, Any]] = []
+            self.pad_maps: dict[str, list[int]] = {}
+            self.padmap_requests: list[dict[str, Any]] = []
+            self.padmap_mode = "ok"
+            self.live_payload: dict[str, Any] = {
+                "pad": 0,
+                "b": 0,
+                "bl": 0,
+                "ab": 0,
+                "abl": 0,
+                "ax": [0, 0, 0, 0],
+                "tk": 0.01,
+                "sv": [-1, -1, -1, -1],
+                "m": [0, 0],
+                "mx": ["DOT", "GREEN"],
+                "h": "",
+                "v": {},
+            }
             self.log_requests = 0
             self.btforget_requests = 0
             self.system_log_lines = [
@@ -150,6 +179,13 @@ class MockAtomHandler(http.server.BaseHTTPRequestHandler):
             with self.atom_state.lock:
                 mode = self.atom_state.status_mode
                 payload = copy.deepcopy(self.atom_state.status_payload)
+                pad_on = bool(payload.get("pad"))
+                pad_id = payload.get("padId") if pad_on else None
+                payload["padId"] = pad_id
+                if pad_on and isinstance(pad_id, str) and pad_id in self.atom_state.pad_maps:
+                    payload["padMap"] = list(self.atom_state.pad_maps[pad_id])
+                else:
+                    payload["padMap"] = list(DEFAULT_PAD_MAP)
                 compact = json.dumps(
                     self.atom_state.program_payload,
                     separators=(",", ":"),
@@ -171,6 +207,44 @@ class MockAtomHandler(http.server.BaseHTTPRequestHandler):
                 self._send_json(500, {"ok": False, "error": "status_fail"})
                 return
             self._send_json(200, payload)
+            return
+
+        if path == "/api/live":
+            with self.atom_state.lock:
+                live = copy.deepcopy(self.atom_state.live_payload)
+                compact = json.dumps(
+                    self.atom_state.program_payload,
+                    separators=(",", ":"),
+                    ensure_ascii=False,
+                ).encode("utf-8")
+                if not live.get("h"):
+                    live["h"] = fnv1a_hex(compact)
+            self._send_json(200, live)
+            return
+
+        if path == "/api/padmap":
+            with self.atom_state.lock:
+                pad_on = bool(self.atom_state.status_payload.get("pad"))
+                pad_id = self.atom_state.status_payload.get("padId") if pad_on else None
+                model = self.atom_state.status_payload.get("model") if pad_on else None
+                cur_map = (
+                    list(self.atom_state.pad_maps[pad_id])
+                    if (pad_id and pad_id in self.atom_state.pad_maps)
+                    else list(DEFAULT_PAD_MAP)
+                )
+                saved_count = len(self.atom_state.pad_maps)
+            self._send_json(
+                200,
+                {
+                    "ok": True,
+                    "pad": pad_on,
+                    "padId": pad_id,
+                    "model": model,
+                    "map": cur_map,
+                    "custom": cur_map != DEFAULT_PAD_MAP,
+                    "savedCount": saved_count,
+                },
+            )
             return
 
         if path == "/api/program":
@@ -221,6 +295,56 @@ class MockAtomHandler(http.server.BaseHTTPRequestHandler):
                 self.atom_state.btforget_requests += 1
                 self.atom_state.system_log_lines.append("#7 5000 BT forget")
             self._send_json(200, {"ok": True})
+            return
+
+        if path == "/api/padmap":
+            body_text = raw.decode("utf-8", errors="replace")
+            try:
+                parsed = json.loads(body_text) if body_text else None
+            except json.JSONDecodeError:
+                parsed = None
+            with self.atom_state.lock:
+                mode = self.atom_state.padmap_mode
+                self.atom_state.padmap_requests.append({"json": parsed, "mode": mode})
+                if mode == "err_500":
+                    self._send_json(500, {"ok": False, "error": "save_failed"})
+                    return
+                if not isinstance(parsed, dict):
+                    self._send_json(400, {"ok": False, "error": "json"})
+                    return
+                pad_id = parsed.get("padId") or self.atom_state.status_payload.get("padId")
+                if not isinstance(pad_id, str) or len(pad_id) != 17:
+                    self._send_json(400, {"ok": False, "error": "no_pad"})
+                    return
+                pad_id = pad_id.upper()
+                if parsed.get("reset"):
+                    next_map = list(DEFAULT_PAD_MAP)
+                else:
+                    cand = parsed.get("map")
+                    if not is_valid_pad_map(cand):
+                        self._send_json(400, {"ok": False, "error": "invalid_map"})
+                        return
+                    next_map = list(cand)
+                if next_map == DEFAULT_PAD_MAP:
+                    self.atom_state.pad_maps.pop(pad_id, None)
+                else:
+                    self.atom_state.pad_maps[pad_id] = list(next_map)
+                custom = next_map != DEFAULT_PAD_MAP
+                saved_count = len(self.atom_state.pad_maps)
+                self.atom_state.system_log_lines.append(
+                    f"#7 9100 PADMAP {'set' if custom else 'reset'} {pad_id} saved=1"
+                )
+            self._send_json(
+                200,
+                {
+                    "ok": True,
+                    "saved": True,
+                    "padId": pad_id,
+                    "map": next_map,
+                    "custom": custom,
+                    "savedCount": saved_count,
+                },
+            )
             return
 
         if path != "/api/upload":

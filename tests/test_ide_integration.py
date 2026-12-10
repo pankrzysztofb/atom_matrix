@@ -623,6 +623,129 @@ class AtomStudioIntegrationTests(unittest.TestCase):
         self.assertIn("pad", link_events)
         self.assertEqual(self.page_errors, [])
 
+    # ------------------------------------------------------------------
+    # 9. Remapowanie przycisków pada: drag & drop, tap-tap, A⇄B/X⇄Y i pamięć per pad
+    # ------------------------------------------------------------------
+    def test_09_pad_button_remap_drag_drop_abxy_and_per_pad_memory(self) -> None:
+        mac_8bitdo = "E4:17:D8:11:22:33"
+        mac_switch = "AA:BB:CC:DD:EE:FF"
+        with self.server.state.lock:
+            self.server.state.status_payload.update(
+                {
+                    "pad": True,
+                    "model": "8BitDo Lite 2",
+                    "padId": mac_8bitdo,
+                    "padBattery": 80,
+                }
+            )
+
+        page = self._open_ide()
+        page.wait_for_function(
+            "() => document.getElementById('padLabel').textContent.includes('8BitDo Lite 2')"
+        )
+
+        # Otwórz podgląd pada i włącz tryb zamiany
+        page.click("#chipPad")
+        page.locator("#padPopover").wait_for(state="visible")
+        remap_btn = page.locator("#padRemapToggleBtn")
+        self.assertFalse(remap_btn.is_disabled())
+        remap_btn.click()
+        self.assertEqual(remap_btn.get_attribute("aria-pressed"), "true")
+        page.locator("#padRemapBar").wait_for(state="visible")
+
+        # 9A. Drag & drop: przeciągnij slot 0 (A) na slot 1 (B)
+        slot0 = page.locator('[data-pad-slot="0"]')
+        slot1 = page.locator('[data-pad-slot="1"]')
+        self.assertEqual(slot0.inner_text(), "A")
+        self.assertEqual(slot1.inner_text(), "B")
+        box0 = slot0.bounding_box()
+        box1 = slot1.bounding_box()
+        assert box0 is not None and box1 is not None
+        page.mouse.move(box0["x"] + box0["width"] / 2, box0["y"] + box0["height"] / 2)
+        page.mouse.down()
+        page.mouse.move(box1["x"] + box1["width"] / 2, box1["y"] + box1["height"] / 2, steps=8)
+        page.mouse.up()
+
+        page.wait_for_function(
+            "() => document.querySelector('[data-pad-slot=\"1\"]').textContent === 'A'"
+        )
+        self.assertEqual(slot0.inner_text(), "B")
+        self.assertEqual(slot1.inner_text(), "A")
+        self.assertEqual(slot1.get_attribute("data-pad-btn"), "A")
+        page.wait_for_function(
+            "() => document.getElementById('padRemapState').textContent === 'Zapisano w Atomie'"
+        )
+        with self.server.state.lock:
+            self.assertEqual(
+                self.server.state.pad_maps.get(mac_8bitdo),
+                [1, 0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
+            )
+
+        # 9B. Klik-klik: zamień slot 2 (X) ze slotem 3 (Y)
+        page.locator('[data-pad-slot="2"]').click()
+        self.assertIn("is-selected", page.locator('[data-pad-slot="2"]').get_attribute("class") or "")
+        page.locator('[data-pad-slot="3"]').click()
+        page.wait_for_function(
+            "() => document.querySelector('[data-pad-slot=\"3\"]').textContent === 'X'"
+        )
+        self.assertEqual(page.locator('[data-pad-slot="2"]').inner_text(), "Y")
+        page.wait_for_function(
+            "() => window.__atomLog.entries().filter(e => e.cat === 'pad' && e.event === 'remap').length >= 2"
+        )
+        with self.server.state.lock:
+            self.assertEqual(
+                self.server.state.pad_maps.get(mac_8bitdo),
+                [1, 0, 3, 2, 4, 5, 6, 7, 8, 9, 10, 11],
+            )
+
+        # 9C. Przełączenie na inny pad (Switch Pro) pokazuje jego domyślny układ, bez psucia 8BitDo
+        with self.server.state.lock:
+            self.server.state.status_payload.update(
+                {"pad": True, "model": "Switch Pro", "padId": mac_switch, "padBattery": 95}
+            )
+        page.wait_for_function(
+            "() => document.getElementById('padLabel').textContent.includes('Switch PAD')",
+            timeout=6000,
+        )
+        self.assertEqual(slot0.inner_text(), "A")
+        self.assertEqual(slot1.inner_text(), "B")
+        self.assertTrue(page.locator("#padMapBadge").is_hidden())
+
+        # Powrót na 8BitDo -> jego zapisany układ wraca automatycznie
+        with self.server.state.lock:
+            self.server.state.status_payload.update(
+                {"pad": True, "model": "8BitDo Lite 2", "padId": mac_8bitdo, "padBattery": 80}
+            )
+        page.wait_for_function(
+            "() => document.querySelector('[data-pad-slot=\"1\"]').textContent === 'A'",
+            timeout=6000,
+        )
+        self.assertEqual(slot0.inner_text(), "B")
+        self.assertEqual(page.locator('[data-pad-slot="3"]').inner_text(), "X")
+        self.assertFalse(page.locator("#padMapBadge").is_hidden())
+
+        # 9D. Reset przywraca domyślny układ, a skrót A⇄B · X⇄Y ponownie odwraca wszystkie 4 przyciski
+        remap_btn.click()
+        page.click("#padResetMapBtn")
+        page.wait_for_function(
+            "() => document.querySelector('[data-pad-slot=\"0\"]').textContent === 'A'"
+        )
+        with self.server.state.lock:
+            self.assertNotIn(mac_8bitdo, self.server.state.pad_maps)
+
+        page.click("#padSwapAbxyBtn")
+        page.wait_for_function(
+            "() => document.querySelector('[data-pad-slot=\"1\"]').textContent === 'A' && "
+            "document.querySelector('[data-pad-slot=\"3\"]').textContent === 'X'"
+        )
+        with self.server.state.lock:
+            self.assertEqual(
+                self.server.state.pad_maps.get(mac_8bitdo),
+                [1, 0, 3, 2, 4, 5, 6, 7, 8, 9, 10, 11],
+            )
+
+        self._assert_no_js_errors()
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

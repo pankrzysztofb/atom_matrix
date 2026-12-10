@@ -64,4 +64,10 @@ float runtimeGetVar(const ProgramRuntime& rt, const char* name);
 
 // Układ S (Switch Pro): A/B i X/Y zamienione względem liter na obudowie Lite 2.
 void runtimeShellButtons(bool nintendoLayout, const PadRaw& raw, bool out[RUNTIME_BUTTONS]);
+void runtimeIdentityButtonMap(uint8_t map[RUNTIME_BUTTONS]);
+bool runtimeValidButtonMap(const uint8_t map[RUNTIME_BUTTONS]);
+bool runtimeIsIdentityButtonMap(const uint8_t map[RUNTIME_BUTTONS]);
+void runtimeApplyButtonMap(const bool base[RUNTIME_BUTTONS],
+                           const uint8_t map[RUNTIME_BUTTONS],
+                           bool out[RUNTIME_BUTTONS]);
 const char* runtimeButtonName(int index);
