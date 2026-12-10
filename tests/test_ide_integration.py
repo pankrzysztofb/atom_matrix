@@ -963,9 +963,9 @@ class AtomStudioIntegrationTests(unittest.TestCase):
 
         self._open_ide()
 
-        # Przed połączeniem: tryb BLE (bez HTTP) pokazuje „Atom: kliknij Połącz” i przycisk „Połącz”.
+        # Przed połączeniem: tryb BLE (bez HTTP) pokazuje „Atom: kliknij Połącz” i przycisk „Połącz z Atomem”.
         page.wait_for_function(
-            "() => document.getElementById('bleBtnText').textContent === 'Połącz'"
+            "() => document.getElementById('bleBtnText').textContent === 'Połącz z Atomem'"
         )
         self.assertEqual(page.locator("#linkLabel").inner_text(), "Atom: kliknij Połącz")
 
@@ -1020,10 +1020,10 @@ class AtomStudioIntegrationTests(unittest.TestCase):
         )
         page.click("#diagModal .icon-btn")
 
-        # Przycisk „Rozłącz” rozłącza GATT i wraca do „Połącz”.
+        # Przycisk „Rozłącz” rozłącza GATT i wraca do „Połącz z Atomem”.
         page.click("#bleBtn")
         page.wait_for_function(
-            "() => document.getElementById('bleBtnText').textContent === 'Połącz' && "
+            "() => document.getElementById('bleBtnText').textContent === 'Połącz z Atomem' && "
             "window.__mockBle.disconnectedCount === 1"
         )
         self.assertEqual(page.locator("#linkLabel").inner_text(), "Atom: rozłączono")
