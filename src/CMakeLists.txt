@@ -1,4 +1,6 @@
 set(srcs
+    "ble_protocol.cpp"
+    "ble_studio.cpp"
     "bp32_entry.c"
     "main.cpp"
     "runtime.cpp"

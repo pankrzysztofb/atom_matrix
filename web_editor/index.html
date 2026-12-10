@@ -3,9 +3,15 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#0d9488">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Atom Studio">
   <title>Atom Studio</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="icon.svg">
+  <link rel="apple-touch-icon" href="icon-192.png">
 
-  <!-- Lokalne Blockly — bez CDN, działa offline w AP Atoma -->
+  <!-- Lokalne Blockly — bez CDN, działa 100% offline jako PWA -->
   <script src="js/blockly.min.js"></script>
   <script src="js/pl.js"></script>
 
@@ -295,6 +301,39 @@
     .chip-btn[aria-expanded="true"] .chip-caret {
       transform: rotate(180deg);
       color: #0f766e;
+    }
+    .chip-ble {
+      font-weight: 700;
+      gap: 6px;
+      padding: 5px 11px;
+    }
+    .chip-ble svg {
+      width: 14px;
+      height: 14px;
+      flex: 0 0 auto;
+    }
+    .chip-ble.is-connect {
+      background: #ecfeff;
+      border-color: #67e8f9;
+      color: #0e7490;
+    }
+    .chip-ble.is-connect:hover {
+      background: #cffafe;
+      border-color: #22d3ee;
+    }
+    .chip-ble.is-disconnect {
+      background: #f8fafc;
+      border-color: #cbd5e1;
+      color: #334155;
+    }
+    .chip-ble.is-disconnect:hover {
+      background: #fef2f2;
+      border-color: #fca5a5;
+      color: #b91c1c;
+    }
+    .chip-ble:disabled {
+      opacity: 0.7;
+      cursor: wait;
     }
 
     /* —— Okienko podglądu pada na żywo (nieblokujące płótna) —— */
@@ -1427,10 +1466,14 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><circle cx="15.5" cy="8.5" r="1.5"/><path d="M9 14h6"/></svg>
         ATOM STUDIO
       </div>
-      <div class="chip" id="chipLink" title="Atom w sieci. Napięcie baterii i szacowany procent ogniwa 3,7 V (puste około 3,3 V, pełne 4,2 V).">
+      <div class="chip" id="chipLink" title="Połączenie z Atomem (Bluetooth BLE). Napięcie baterii i szacowany procent ogniwa 3,7 V (puste około 3,3 V, pełne 4,2 V).">
         <span class="dot off" id="linkDot"></span>
         <span id="linkLabel">Atom: szukam…</span>
       </div>
+      <button type="button" class="chip chip-btn chip-ble is-connect" id="bleBtn" onclick="toggleBleConnection()" title="Połącz bezpośrednio z Atomem przez Bluetooth (BLE)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 7 10 10-5 5V2l5 5L7 17"/></svg>
+        <span id="bleBtnText">Połącz</span>
+      </button>
       <button type="button" class="chip chip-btn" id="chipPad" onclick="togglePadPopover()" aria-expanded="false" aria-controls="padPopover" title="Pad i jego bateria — kliknij, aby otworzyć podgląd przycisków i gałek na żywo">
         <span class="dot off" id="padDot"></span>
         <span id="padLabel">pad: —</span>
@@ -3898,7 +3941,12 @@
   let uploadBusy = false;
   let atomOnline = false;
   let atomLivePort = 0;
+  let atomLiveBle = false;
   let liveUserEnabled = true;
+
+  function liveTransportSupported() {
+    return atomOnline && (atomLiveBle || atomLivePort > 0);
+  }
   let lastLiveData = null;
   let pendingLocalDraft = null;
   let draftSaveTimer = null;
@@ -4053,7 +4101,7 @@
     if (!btn || uploadBusy) return;
     const currHash = currentProgramHash();
     const isSynced = savedAtomHash !== null && currHash === savedAtomHash && lastUploadIssue !== 'ram_only';
-    const liveReady = atomOnline && atomLivePort > 0 && liveUserEnabled;
+    const liveReady = liveTransportSupported() && liveUserEnabled;
     const showDirtyHint = !!(liveReady && isLiveProgramMismatch() && !pendingLocalDraft && lastUploadIssue !== 'ram_only');
     btn.classList.remove('is-clean', 'is-error', 'is-ram-only', 'is-nudge');
     if (dirtyPill) dirtyPill.classList.toggle('is-hidden', !showDirtyHint);
@@ -4292,10 +4340,538 @@
       location.hostname !== 'localhost';
   }
 
+  function isHttpFallbackAllowed() {
+    if (Array.isArray(window.__ATOM_HOSTS)) return window.__ATOM_HOSTS.length > 0;
+    return isLocalMockOrigin() || isAtomOrigin();
+  }
+
   let activeRobotHost = (isAtomOrigin() || isLocalMockOrigin()) ? '' : null;
   let lastKnownAtomIp = null;
   let isPadConnected = false;
   let lastStatusPollSignature = null;
+
+  // =========================================================================
+  // Transport BLE GATT (Web Bluetooth — bezpośrednie połączenie bez Wi-Fi)
+  // =========================================================================
+  const BLE_SVC_UUID = 'a70a0001-570d-4a70-8b01-000000000001';
+  const BLE_RX_UUID = 'a70a0002-570d-4a70-8b01-000000000001';
+  const BLE_TX_UUID = 'a70a0003-570d-4a70-8b01-000000000001';
+  const BLE_LIVE_UUID = 'a70a0004-570d-4a70-8b01-000000000001';
+  const BLE_OP = {
+    STATUS: 1,
+    PROGRAM: 2,
+    UPLOAD: 3,
+    LOG: 4,
+    BTFORGET: 5,
+    PADMAP_GET: 6,
+    PADMAP_SET: 7,
+    LIVE_CFG: 8
+  };
+  const BLE_FLAG_START = 0x01;
+  const BLE_FLAG_END = 0x02;
+
+  const bleEncoder = new TextEncoder();
+  const bleDecoder = new TextDecoder();
+
+  const bleState = {
+    device: null,
+    server: null,
+    rxChar: null,
+    txChar: null,
+    liveChar: null,
+    connected: false,
+    connecting: false,
+    reconnecting: false,
+    userDisconnected: false,
+    deviceName: '',
+    writeChunkMax: 20,
+    nextReqId: 1,
+    rpcTail: Promise.resolve(),
+    activeRpc: null,
+    rxAsm: null,
+    liveSubscribed: false,
+    liveWantsImu: false,
+    liveAsm: null,
+    liveHandler: null,
+    reconnectTimer: null,
+    reconnectAttempt: 0
+  };
+
+  function bleSupported() {
+    return typeof navigator !== 'undefined' && !!navigator.bluetooth &&
+      typeof navigator.bluetooth.requestDevice === 'function';
+  }
+
+  function updateBleButtonUi() {
+    const btn = document.getElementById('bleBtn');
+    const txt = document.getElementById('bleBtnText');
+    if (!btn || !txt) return;
+    btn.classList.remove('is-connect', 'is-disconnect');
+    if (bleState.connecting) {
+      btn.disabled = true;
+      btn.classList.add('is-connect');
+      txt.textContent = 'Łączę…';
+      btn.setAttribute('aria-label', 'Łączenie z Atomem przez Bluetooth');
+      btn.title = 'Łączenie z Atomem przez Bluetooth…';
+      return;
+    }
+    btn.disabled = false;
+    if (bleState.connected) {
+      btn.classList.add('is-disconnect');
+      txt.textContent = 'Rozłącz';
+      btn.setAttribute('aria-label', 'Rozłącz Bluetooth (' + (bleState.deviceName || 'Atom') + ')');
+      btn.title = 'Rozłącz ' + (bleState.deviceName || 'Atoma') + ', aby inny komputer mógł się połączyć';
+      return;
+    }
+    if (bleState.reconnecting) {
+      btn.classList.add('is-disconnect');
+      txt.textContent = 'Anuluj';
+      btn.setAttribute('aria-label', 'Anuluj ponowne łączenie Bluetooth');
+      btn.title = 'Zatrzymaj próby ponownego połączenia z Atomem';
+      return;
+    }
+    btn.classList.add('is-connect');
+    txt.textContent = 'Połącz';
+    btn.setAttribute('aria-label', 'Połącz z Atomem przez Bluetooth');
+    btn.title = bleSupported()
+      ? 'Połącz bezpośrednio z Atomem przez Bluetooth (BLE)'
+      : 'Web Bluetooth wymaga przeglądarki Chrome, Edge lub Brave (na iPadzie: Bluefy)';
+  }
+
+  function bleAbortActiveRpc(message, kind) {
+    if (!bleState.activeRpc) return;
+    const cur = bleState.activeRpc;
+    bleState.activeRpc = null;
+    bleState.rxAsm = null;
+    clearTimeout(cur.timer);
+    const err = new Error(message || 'BLE rozłączono');
+    err.kind = kind || 'offline';
+    cur.reject(err);
+  }
+
+  function bleOnTxNotify(event) {
+    const dv = event && event.target && event.target.value;
+    if (!dv || dv.byteLength < 4) return;
+    const bytes = new Uint8Array(dv.buffer, dv.byteOffset, dv.byteLength);
+    const flags = bytes[0];
+    const reqId = bytes[1];
+    const op = bytes[2];
+    const seq = bytes[3];
+
+    if ((flags & BLE_FLAG_START) !== 0) {
+      if (bytes.length < 8 || seq !== 0) return;
+      const status = bytes[4] | (bytes[5] << 8);
+      const totalLen = bytes[6] | (bytes[7] << 8);
+      const payload = bytes.subarray(8);
+      if (payload.length > totalLen) return;
+      const buf = new Uint8Array(totalLen);
+      buf.set(payload, 0);
+      bleState.rxAsm = {
+        reqId: reqId,
+        op: op,
+        status: status,
+        totalLen: totalLen,
+        received: payload.length,
+        nextSeq: 1,
+        buf: buf
+      };
+    } else {
+      const asm = bleState.rxAsm;
+      if (!asm || asm.reqId !== reqId || asm.op !== op || asm.nextSeq !== seq) {
+        bleState.rxAsm = null;
+        return;
+      }
+      const payload = bytes.subarray(4);
+      if (asm.received + payload.length > asm.totalLen) {
+        bleState.rxAsm = null;
+        return;
+      }
+      asm.buf.set(payload, asm.received);
+      asm.received += payload.length;
+      asm.nextSeq = (asm.nextSeq + 1) & 0xff;
+    }
+
+    if ((flags & BLE_FLAG_END) !== 0) {
+      const asm = bleState.rxAsm;
+      bleState.rxAsm = null;
+      if (!asm || asm.received !== asm.totalLen) return;
+      const active = bleState.activeRpc;
+      if (!active || active.reqId !== asm.reqId) return;
+      bleState.activeRpc = null;
+      clearTimeout(active.timer);
+      const text = asm.totalLen > 0 ? bleDecoder.decode(asm.buf) : '';
+      active.resolve({
+        ok: asm.status >= 200 && asm.status < 300,
+        status: asm.status,
+        _atomHost: 'ble://' + (bleState.deviceName || 'atom'),
+        text: async function () { return text; },
+        json: async function () { return JSON.parse(text); }
+      });
+    }
+  }
+
+  function bleOnLiveNotify(event) {
+    const dv = event && event.target && event.target.value;
+    if (!dv || dv.byteLength < 3) return;
+    const bytes = new Uint8Array(dv.buffer, dv.byteOffset, dv.byteLength);
+    const seq = bytes[0];
+    const idx = bytes[1];
+    const total = bytes[2];
+    if (total === 0 || idx >= total) return;
+    const data = bytes.subarray(3);
+
+    if (idx === 0) {
+      bleState.liveAsm = { seq: seq, total: total, nextIdx: 1, chunks: [data] };
+    } else {
+      const asm = bleState.liveAsm;
+      if (!asm || asm.seq !== seq || asm.total !== total || asm.nextIdx !== idx) {
+        bleState.liveAsm = null;
+        return;
+      }
+      asm.chunks.push(data);
+      asm.nextIdx = idx + 1;
+    }
+
+    if (bleState.liveAsm && bleState.liveAsm.nextIdx === bleState.liveAsm.total) {
+      const chunks = bleState.liveAsm.chunks;
+      bleState.liveAsm = null;
+      let len = 0;
+      for (let i = 0; i < chunks.length; i++) len += chunks[i].length;
+      const merged = new Uint8Array(len);
+      let off = 0;
+      for (let i = 0; i < chunks.length; i++) {
+        merged.set(chunks[i], off);
+        off += chunks[i].length;
+      }
+      try {
+        const parsed = JSON.parse(bleDecoder.decode(merged));
+        if (typeof bleState.liveHandler === 'function') {
+          bleState.liveHandler(parsed);
+        }
+      } catch (e) { /* pomiń uszkodzoną ramkę live */ }
+    }
+  }
+
+  function bleCleanupHandles() {
+    if (bleState.txChar) {
+      try { bleState.txChar.removeEventListener('characteristicvaluechanged', bleOnTxNotify); } catch (e) {}
+    }
+    if (bleState.liveChar) {
+      try { bleState.liveChar.removeEventListener('characteristicvaluechanged', bleOnLiveNotify); } catch (e) {}
+    }
+    bleState.rxChar = null;
+    bleState.txChar = null;
+    bleState.liveChar = null;
+    bleState.server = null;
+    bleState.connected = false;
+    bleState.liveSubscribed = false;
+    bleState.liveAsm = null;
+    bleState.rxAsm = null;
+    bleState.writeChunkMax = 20;
+    bleAbortActiveRpc('Połączenie Bluetooth przerwane', 'offline');
+  }
+
+  function bleScheduleReconnect() {
+    if (bleState.userDisconnected || !bleState.device || bleState.reconnectAttempt >= 3) {
+      bleState.reconnecting = false;
+      updateBleButtonUi();
+      setHud(null);
+      setAtomOnline(false, null);
+      return;
+    }
+    bleState.reconnecting = true;
+    bleState.reconnectAttempt += 1;
+    const delayMs = bleState.reconnectAttempt === 1 ? 1200 : (bleState.reconnectAttempt === 2 ? 2500 : 4000);
+    updateBleButtonUi();
+    const link = document.getElementById('linkLabel');
+    setDot('linkDot', 'wait');
+    if (link) link.textContent = (bleState.deviceName || 'Atom') + ': ponowne łączenie…';
+    bleState.reconnectTimer = setTimeout(async function () {
+      bleState.reconnectTimer = null;
+      if (bleState.userDisconnected || !bleState.device) {
+        bleState.reconnecting = false;
+        updateBleButtonUi();
+        return;
+      }
+      try {
+        await bleOpenGatt(bleState.device);
+        bleState.reconnecting = false;
+        bleState.reconnectAttempt = 0;
+        updateBleButtonUi();
+        await pollStatus();
+      } catch (err) {
+        bleScheduleReconnect();
+      }
+    }, delayMs);
+  }
+
+  function bleOnDisconnected() {
+    const wasConnected = bleState.connected;
+    bleCleanupHandles();
+    if (wasConnected) {
+      atomLogApi.push('warn', 'ble', 'disconnected', {
+        name: bleState.deviceName || null,
+        byUser: bleState.userDisconnected
+      });
+    }
+    setAtomOnline(false, null);
+    if (bleState.userDisconnected) {
+      bleState.reconnecting = false;
+      setHud(null);
+      updateBleButtonUi();
+    } else {
+      bleScheduleReconnect();
+    }
+  }
+
+  async function bleOpenGatt(device) {
+    const server = await device.gatt.connect();
+    const service = await server.getPrimaryService(BLE_SVC_UUID);
+    const rxChar = await service.getCharacteristic(BLE_RX_UUID);
+    const txChar = await service.getCharacteristic(BLE_TX_UUID);
+    const liveChar = await service.getCharacteristic(BLE_LIVE_UUID);
+
+    txChar.addEventListener('characteristicvaluechanged', bleOnTxNotify);
+    await txChar.startNotifications();
+    liveChar.addEventListener('characteristicvaluechanged', bleOnLiveNotify);
+
+    bleState.device = device;
+    bleState.server = server;
+    bleState.rxChar = rxChar;
+    bleState.txChar = txChar;
+    bleState.liveChar = liveChar;
+    bleState.deviceName = (device && device.name) || bleState.deviceName || 'Atom';
+    bleState.connected = true;
+    bleState.writeChunkMax = 20;
+    bleState.liveSubscribed = false;
+    bleState.liveWantsImu = false;
+    atomLogApi.push('info', 'ble', 'connected', { name: bleState.deviceName });
+  }
+
+  async function bleSendRpcRaw(op, bodyStr, param, timeoutMs, meta) {
+    if (!bleState.connected || !bleState.rxChar) {
+      const err = new Error('Brak połączenia Bluetooth z Atomem');
+      err.kind = 'offline';
+      throw err;
+    }
+    const payload = bodyStr ? bleEncoder.encode(bodyStr) : new Uint8Array(0);
+    const totalLen = payload.length;
+    const reqId = bleState.nextReqId;
+    bleState.nextReqId = bleState.nextReqId >= 255 ? 1 : bleState.nextReqId + 1;
+    const p = param || 0;
+    const maxChunk = Math.max(20, Math.min(240, bleState.writeChunkMax || 20));
+    const quiet = !!(meta && meta.quietStatus);
+    const pathLabel = (meta && meta.path) || ('ble:op=' + op);
+    const t0 = performance.now();
+    if (!quiet) {
+      atomLogApi.push('info', 'ble', 'req', { op: op, path: pathLabel, bytes: totalLen });
+    }
+
+    const responsePromise = new Promise(function (resolve, reject) {
+      const timer = setTimeout(function () {
+        if (bleState.activeRpc && bleState.activeRpc.reqId === reqId) {
+          bleState.activeRpc = null;
+          bleState.rxAsm = null;
+          const terr = new Error('Timeout BLE ' + pathLabel);
+          terr.kind = 'timeout';
+          reject(terr);
+        }
+      }, timeoutMs || 5000);
+      bleState.activeRpc = { reqId: reqId, op: op, resolve: resolve, reject: reject, timer: timer };
+    });
+
+    try {
+      const firstCap = maxChunk - 8;
+      const firstTake = Math.min(totalLen, firstCap);
+      const firstEnd = firstTake === totalLen;
+      const firstPkt = new Uint8Array(8 + firstTake);
+      firstPkt[0] = BLE_FLAG_START | (firstEnd ? BLE_FLAG_END : 0);
+      firstPkt[1] = reqId;
+      firstPkt[2] = op;
+      firstPkt[3] = 0;
+      firstPkt[4] = p & 0xff;
+      firstPkt[5] = (p >> 8) & 0xff;
+      firstPkt[6] = totalLen & 0xff;
+      firstPkt[7] = (totalLen >> 8) & 0xff;
+      if (firstTake > 0) firstPkt.set(payload.subarray(0, firstTake), 8);
+      await bleState.rxChar.writeValueWithResponse(firstPkt);
+
+      let offset = firstTake;
+      let seq = 1;
+      const contCap = maxChunk - 4;
+      while (offset < totalLen) {
+        const take = Math.min(totalLen - offset, contCap);
+        const isEnd = offset + take === totalLen;
+        const pkt = new Uint8Array(4 + take);
+        pkt[0] = isEnd ? BLE_FLAG_END : 0;
+        pkt[1] = reqId;
+        pkt[2] = op;
+        pkt[3] = seq & 0xff;
+        pkt.set(payload.subarray(offset, offset + take), 4);
+        await bleState.rxChar.writeValueWithResponse(pkt);
+        offset += take;
+        seq = (seq + 1) & 0xff;
+      }
+
+      const res = await responsePromise;
+      const ms = Math.round(performance.now() - t0);
+      if (!quiet) {
+        atomLogApi.push(res.ok ? 'info' : 'warn', 'ble', 'res', {
+          op: op, path: pathLabel, status: res.status, ok: res.ok, ms: ms
+        });
+      }
+      return res;
+    } catch (err) {
+      bleAbortActiveRpc(err && err.message ? err.message : String(err), (err && err.kind) || 'offline');
+      const ms = Math.round(performance.now() - t0);
+      if (!quiet) {
+        atomLogApi.push('error', 'ble', 'err', {
+          op: op, path: pathLabel, kind: (err && err.kind) || 'offline',
+          error: err && err.message ? err.message : String(err), ms: ms
+        });
+      }
+      throw err;
+    }
+  }
+
+  const bleTransport = {
+    isConnected: function () { return bleState.connected; },
+    deviceName: function () { return bleState.deviceName; },
+    updateMtu: function (mtu) {
+      if (typeof mtu === 'number' && mtu >= 23) {
+        bleState.writeChunkMax = Math.max(20, Math.min(240, mtu - 3));
+      }
+    },
+    request: function (op, bodyStr, param, timeoutMs, meta) {
+      const run = function () { return bleSendRpcRaw(op, bodyStr, param, timeoutMs, meta); };
+      const next = bleState.rpcTail.then(run, run);
+      bleState.rpcTail = next.catch(function () {});
+      return next;
+    },
+    startLive: async function (wantImu, handler) {
+      if (!bleState.connected || !bleState.liveChar) return;
+      bleState.liveHandler = handler;
+      const needSub = !bleState.liveSubscribed;
+      const imuChanged = bleState.liveWantsImu !== !!wantImu;
+      if (needSub) {
+        await bleState.liveChar.startNotifications();
+        bleState.liveSubscribed = true;
+      }
+      if (needSub || imuChanged) {
+        bleState.liveWantsImu = !!wantImu;
+        const param = (wantImu ? 1 : 0) | 2;
+        await bleTransport.request(BLE_OP.LIVE_CFG, '', param, 3000, { path: 'ble:live_cfg', quietStatus: true });
+      }
+    },
+    stopLive: async function () {
+      bleState.liveHandler = null;
+      bleState.liveAsm = null;
+      if (bleState.connected && bleState.liveChar && bleState.liveSubscribed) {
+        bleState.liveSubscribed = false;
+        try { await bleState.liveChar.stopNotifications(); } catch (e) {}
+      } else {
+        bleState.liveSubscribed = false;
+      }
+    },
+    disconnect: async function (byUser) {
+      bleState.userDisconnected = !!byUser;
+      bleState.reconnecting = false;
+      bleState.reconnectAttempt = 0;
+      if (bleState.reconnectTimer) {
+        clearTimeout(bleState.reconnectTimer);
+        bleState.reconnectTimer = null;
+      }
+      const dev = bleState.device;
+      const wasConnected = bleState.connected;
+      await bleTransport.stopLive();
+      if (bleState.txChar) {
+        try { await bleState.txChar.stopNotifications(); } catch (e) {}
+      }
+      bleCleanupHandles();
+      if (dev && dev.gatt && dev.gatt.connected) {
+        try { dev.gatt.disconnect(); } catch (e) {}
+      }
+      setAtomOnline(false, null);
+      setHud(null);
+      updateBleButtonUi();
+      if (byUser && wasConnected) {
+        showToast(
+          'Rozłączono z Atomem',
+          'Inny komputer może się teraz połączyć przez Bluetooth.',
+          { type: 'success', durationMs: 3200 }
+        );
+      }
+    },
+    connect: async function () {
+      if (bleState.connecting) return false;
+      if (!bleSupported()) {
+        showToast(
+          'Brak obsługi Web Bluetooth',
+          'Użyj przeglądarki Chrome, Edge lub Brave (na iPadzie: Bluefy), aby połączyć się bezpośrednio z Atomem.',
+          { type: 'warn', persistent: true }
+        );
+        return false;
+      }
+      bleState.connecting = true;
+      bleState.userDisconnected = false;
+      bleState.reconnectAttempt = 0;
+      if (bleState.reconnectTimer) {
+        clearTimeout(bleState.reconnectTimer);
+        bleState.reconnectTimer = null;
+      }
+      updateBleButtonUi();
+      try {
+        const device = await navigator.bluetooth.requestDevice({
+          filters: [{ services: [BLE_SVC_UUID] }]
+        });
+        if (bleState.device && bleState.device !== device) {
+          try { bleState.device.removeEventListener('gattserverdisconnected', bleOnDisconnected); } catch (e) {}
+          if (bleState.device.gatt && bleState.device.gatt.connected) {
+            try { bleState.device.gatt.disconnect(); } catch (e) {}
+          }
+        }
+        device.removeEventListener('gattserverdisconnected', bleOnDisconnected);
+        device.addEventListener('gattserverdisconnected', bleOnDisconnected);
+        await bleOpenGatt(device);
+        bleState.connecting = false;
+        updateBleButtonUi();
+        const online = await pollStatus();
+        if (online) {
+          await loadWorkspaceFromAtom(true);
+          showToast(
+            'Połączono z ' + (bleState.deviceName || 'Atomem'),
+            'Połączenie Bluetooth (BLE) aktywne — możesz edytować i wgrywać programy.',
+            { type: 'success', durationMs: 3200 }
+          );
+        }
+        return online;
+      } catch (err) {
+        bleState.connecting = false;
+        bleCleanupHandles();
+        updateBleButtonUi();
+        if (err && err.name === 'NotFoundError') {
+          return false; // Użytkownik zamknął okno wyboru urządzenia.
+        }
+        const msg = err && err.message ? err.message : String(err);
+        atomLogApi.push('error', 'ble', 'connect_err', { error: msg });
+        showToast(
+          'Nie udało się połączyć przez Bluetooth',
+          msg,
+          { type: 'error', durationMs: 5000 }
+        );
+        return false;
+      }
+    }
+  };
+  window.__atomBle = bleTransport;
+
+  window.toggleBleConnection = async function () {
+    if (bleState.connected || bleState.reconnecting) {
+      await bleTransport.disconnect(true);
+    } else {
+      await bleTransport.connect();
+    }
+  };
 
   function candidateRobotHosts() {
     if (Array.isArray(window.__ATOM_HOSTS)) {
@@ -4385,6 +4961,25 @@
 
   async function robotGet(path, opts) {
     const reqOpts = opts || {};
+    if (bleTransport.isConnected()) {
+      let op = 0;
+      if (path === '/api/status') op = BLE_OP.STATUS;
+      else if (path === '/api/program') op = BLE_OP.PROGRAM;
+      else if (path === '/api/log') op = BLE_OP.LOG;
+      else if (path === '/api/padmap') op = BLE_OP.PADMAP_GET;
+      if (op) {
+        const timeoutMs = path === '/api/program' || path === '/api/log' ? 8000 : 4000;
+        return await bleTransport.request(op, '', 0, timeoutMs, {
+          path: path,
+          quietStatus: !!reqOpts.quietStatus
+        });
+      }
+    }
+    if (!isHttpFallbackAllowed()) {
+      const offErr = new Error('Atom niepołączony (kliknij Połącz)');
+      offErr.kind = 'offline';
+      throw offErr;
+    }
     const hosts = candidateRobotHosts();
     let lastErr = null;
     for (let i = 0; i < hosts.length; i++) {
@@ -4413,6 +5008,14 @@
   }
 
   async function robotPostUpload(body) {
+    if (bleTransport.isConnected()) {
+      return await bleTransport.request(BLE_OP.UPLOAD, body, 0, 15000, { path: '/api/upload' });
+    }
+    if (!isHttpFallbackAllowed()) {
+      const offErr = new Error('Atom niepołączony (kliknij Połącz)');
+      offErr.kind = 'offline';
+      throw offErr;
+    }
     if (activeRobotHost === null) {
       await robotGet('/api/status', { quietStatus: true });
     }
@@ -4446,12 +5049,25 @@
   }
 
   async function robotPostJson(path, payloadObj) {
+    const body = JSON.stringify(payloadObj);
+    if (bleTransport.isConnected()) {
+      let op = 0;
+      if (path === '/api/padmap') op = BLE_OP.PADMAP_SET;
+      else if (path === '/api/btforget') op = BLE_OP.BTFORGET;
+      if (op) {
+        return await bleTransport.request(op, body, 0, 6000, { path: path });
+      }
+    }
+    if (!isHttpFallbackAllowed()) {
+      const offErr = new Error('Atom niepołączony (kliknij Połącz)');
+      offErr.kind = 'offline';
+      throw offErr;
+    }
     if (activeRobotHost === null) {
       await robotGet('/api/status', { quietStatus: true });
     }
     const postHost = activeRobotHost;
     const timeoutMs = isPadConnected ? 5000 : 3500;
-    const body = JSON.stringify(payloadObj);
     return await fetchWithTimeout(postHost + path, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -4486,7 +5102,7 @@
   }
 
   function atomStatusText(data) {
-    let text = 'Atom';
+    let text = (data && data.bleName) || (bleTransport.isConnected() && bleTransport.deviceName()) || 'Atom';
     if (typeof data.voltage === 'number') {
       text += ' · ' + data.voltage.toFixed(2) + ' V';
       // Przy ładowaniu napięcie jest podbite — % z krzywej OCV myli.
@@ -4530,7 +5146,13 @@
       }
       setDot('linkDot', 'off');
       setDot('padDot', 'off');
-      if (link) link.textContent = 'Atom: poza siecią';
+      if (link) {
+        if (!isHttpFallbackAllowed()) {
+          link.textContent = bleState.userDisconnected ? 'Atom: rozłączono' : 'Atom: kliknij Połącz';
+        } else {
+          link.textContent = 'Atom: poza siecią';
+        }
+      }
       if (pad) pad.textContent = 'pad: —';
       renderDiagModalIfOpen();
       renderPadPopover();
@@ -4538,6 +5160,11 @@
     }
     isPadConnected = !!data.pad;
     if (data.ip) lastKnownAtomIp = data.ip;
+    if (typeof data.bleMtu === 'number') bleTransport.updateMtu(data.bleMtu);
+    if (data.bleName && bleTransport.isConnected()) {
+      bleState.deviceName = data.bleName;
+      updateBleButtonUi();
+    }
 
     if (currentOnlineState !== true) {
       currentOnlineState = true;
@@ -4582,7 +5209,9 @@
     }
 
     if (chipLink) {
-      let tip = 'Atom w sieci. Napięcie baterii i szacowany procent ogniwa 3,7 V (puste około 3,3 V, pełne 4,2 V).';
+      let tip = (data.transport === 'ble' || bleTransport.isConnected())
+        ? 'Połączono przez Bluetooth (BLE). Napięcie baterii i szacowany procent ogniwa 3,7 V (puste około 3,3 V, pełne 4,2 V).'
+        : 'Atom w sieci. Napięcie baterii i szacowany procent ogniwa 3,7 V (puste około 3,3 V, pełne 4,2 V).';
       if (typeof data.fsFree === 'number') {
         tip += ' Pamięć programu (LittleFS): ' + Math.round(data.fsFree / 1024) + ' KB wolne.';
       }
@@ -4607,7 +5236,14 @@
   let statusPollInFlight = false;
 
   async function pollStatus() {
-    if (statusPollInFlight) return currentOnlineState === true;
+    if (statusPollInFlight || uploadBusy) return currentOnlineState === true;
+    if (!bleTransport.isConnected() && !isHttpFallbackAllowed()) {
+      if (currentOnlineState !== false) {
+        setHud(null);
+        setAtomOnline(false, null);
+      }
+      return false;
+    }
     statusPollInFlight = true;
     logStats.statusPolls++;
     try {
@@ -4684,7 +5320,7 @@
     const dot = document.getElementById('liveBtnDot');
     const txt = document.getElementById('liveBtnText');
     const chipMx = document.getElementById('chipMatrix');
-    const supported = atomOnline && atomLivePort > 0;
+    const supported = liveTransportSupported();
     if (btn) {
       btn.classList.toggle('is-hidden', !supported);
       btn.classList.toggle('is-off', !liveUserEnabled);
@@ -4715,10 +5351,12 @@
     const nextPort = online && statusData && typeof statusData.livePort === 'number' && statusData.livePort > 0
       ? statusData.livePort
       : 0;
-    const changed = atomOnline !== online || atomLivePort !== nextPort;
+    const nextBle = !!(online && statusData && statusData.liveBle === true && bleTransport.isConnected());
+    const changed = atomOnline !== online || atomLivePort !== nextPort || atomLiveBle !== nextBle;
     atomOnline = online;
     atomLivePort = nextPort;
-    if (!online || !nextPort) {
+    atomLiveBle = nextBle;
+    if (!online || (!nextPort && !nextBle)) {
       stopLiveStream();
       lastLiveData = null;
       clearLiveVisuals();
@@ -4730,6 +5368,9 @@
   }
 
   function stopLiveStream() {
+    if (bleState.liveSubscribed || bleState.liveHandler) {
+      bleTransport.stopLive();
+    }
     if (liveEventSource) {
       liveEventSource.close();
       liveEventSource = null;
@@ -4745,8 +5386,15 @@
   }
 
   function syncLiveImuSubscription() {
-    if (!atomOnline || !liveUserEnabled || !liveEventSource) return;
+    if (!atomOnline || !liveUserEnabled) return;
     const wantImu = workspaceHasImuBlocks();
+    if (atomLiveBle && bleTransport.isConnected()) {
+      if (wantImu !== bleState.liveWantsImu) {
+        bleTransport.startLive(wantImu, applyLiveTelemetry).catch(function () {});
+      }
+      return;
+    }
+    if (!liveEventSource) return;
     if (wantImu !== liveConnectedImu) {
       stopLiveStream();
       ensureLiveStream();
@@ -4754,10 +5402,14 @@
   }
 
   function ensureLiveStream() {
-    if (!atomOnline || !atomLivePort || !liveUserEnabled || document.visibilityState === 'hidden') return;
+    if (!liveTransportSupported() || !liveUserEnabled || document.visibilityState === 'hidden') return;
+    const wantImu = workspaceHasImuBlocks();
+    if (atomLiveBle && bleTransport.isConnected()) {
+      bleTransport.startLive(wantImu, applyLiveTelemetry).catch(function () {});
+      return;
+    }
     const origin = resolveLiveOrigin();
     if (!origin) return;
-    const wantImu = workspaceHasImuBlocks();
 
     if (liveUsingPolling) {
       if (!livePollTimer) scheduleLivePoll();
@@ -5385,7 +6037,7 @@
     const remapStateEl = document.getElementById('padRemapState');
     const customBadge = document.getElementById('padMapBadge');
     const live = lastLiveData;
-    const liveReady = atomOnline && atomLivePort > 0 && liveUserEnabled;
+    const liveReady = liveTransportSupported() && liveUserEnabled;
     const padOn = liveReady && live ? !!live.pad : isPadConnected;
     const remapAllowed = canRemapPadNow();
     if (!remapAllowed && padRemapMode) {
@@ -5441,8 +6093,12 @@
     let notice = '';
     let showEnable = false;
     if (!atomOnline) {
-      notice = 'Atom poza siecią — połącz się, aby zobaczyć odczyty pada.';
-    } else if (!atomLivePort && !padRemapMode) {
+      notice = bleTransport.isConnected()
+        ? 'Oczekiwanie na status Atoma…'
+        : (isHttpFallbackAllowed()
+            ? 'Atom poza siecią — połącz się, aby zobaczyć odczyty pada.'
+            : 'Kliknij „Połącz”, aby połączyć się z Atomem przez Bluetooth.');
+    } else if (!atomLivePort && !atomLiveBle && !padRemapMode) {
       notice = 'Ten firmware nie wysyła telemetrii na żywo.';
     } else if (!liveUserEnabled && !padRemapMode) {
       notice = 'Podgląd NA ŻYWO jest wstrzymany.';
@@ -6154,7 +6810,9 @@
           reason: reason,
           payload: generateRobotPayload()
         });
-        showToast('Atom poza siecią', 'Wczytano ostatnią kopię roboczą z przeglądarki.', { type: 'warn' });
+        if (isHttpFallbackAllowed()) {
+          showToast('Atom poza siecią', 'Wczytano ostatnią kopię roboczą z przeglądarki.', { type: 'warn' });
+        }
       } else {
         console.info('[Atom Studio] Brak połączenia z Atomem, zostaje przykładowy program.', err);
         loadStarterProgram();
@@ -6178,6 +6836,10 @@
 
   window.addEventListener('pagehide', function () {
     if (!isProgrammaticLoad && !pendingLocalDraft) saveDraftNow();
+    if (bleState.device && bleState.device.gatt && bleState.device.gatt.connected) {
+      bleState.userDisconnected = true;
+      try { bleState.device.gatt.disconnect(); } catch (e) {}
+    }
   });
 
   window.addEventListener('beforeunload', function (event) {
@@ -6189,7 +6851,14 @@
     }
   });
 
+  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register('./sw.js').catch(function () {});
+    });
+  }
+
   (async function initApp() {
+    updateBleButtonUi();
     const online = await pollStatus();
     await loadWorkspaceFromAtom(online);
     setInterval(pollStatus, 2000);

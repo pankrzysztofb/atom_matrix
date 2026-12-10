@@ -746,6 +746,290 @@ class AtomStudioIntegrationTests(unittest.TestCase):
 
         self._assert_no_js_errors()
 
+    # ------------------------------------------------------------------
+    # 10. Transport BLE GATT (Web Bluetooth): Połącz, status, program,
+    #     Live View, upload wielopaczkowy, remapowanie, logi, Rozłącz
+    # ------------------------------------------------------------------
+    def test_10_ble_gatt_end_to_end_connect_upload_live_disconnect(self) -> None:
+        page = self.page
+        # Wstrzyknij kompletny mock Web Bluetooth mówiący binarnym protokołem Atom Studio BLE GATT
+        # oraz wyłącz fallback HTTP (__ATOM_HOSTS = []), jak na GitHub Pages.
+        page.add_init_script(
+            """
+            window.__ATOM_HOSTS = [];
+            (function () {
+              const SVC_UUID = 'a70a0001-570d-4a70-8b01-000000000001';
+              const RX_UUID  = 'a70a0002-570d-4a70-8b01-000000000001';
+              const TX_UUID  = 'a70a0003-570d-4a70-8b01-000000000001';
+              const LIVE_UUID = 'a70a0004-570d-4a70-8b01-000000000001';
+              const enc = new TextEncoder();
+              const dec = new TextDecoder();
+
+              const mock = {
+                connected: false,
+                disconnectedCount: 0,
+                uploads: [],
+                padMaps: {},
+                liveSubscribed: false,
+                liveWantsImu: false,
+                lastWriteChunkSize: 0,
+                programJson: JSON.stringify({
+                  loops: [{ while: { type: 'bool', value: true }, actions: [{ type: 'matrix', icon: 'SMILE', color: 'GREEN' }] }]
+                }),
+                padMac: 'AA:BB:CC:DD:EE:01',
+                txListeners: [],
+                liveListeners: [],
+                discListeners: []
+              };
+              window.__mockBle = mock;
+
+              function emitNotify(listeners, bytes) {
+                const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+                const ev = { target: { value: dv } };
+                listeners.slice().forEach(fn => fn(ev));
+              }
+
+              function sendRpcResponse(reqId, op, status, text, maxChunk) {
+                const payload = enc.encode(text);
+                const total = payload.length;
+                const firstTake = Math.min(total, maxChunk - 8);
+                const p0 = new Uint8Array(8 + firstTake);
+                p0[0] = 0x01 | (firstTake === total ? 0x02 : 0);
+                p0[1] = reqId;
+                p0[2] = op;
+                p0[3] = 0;
+                p0[4] = status & 0xff;
+                p0[5] = (status >> 8) & 0xff;
+                p0[6] = total & 0xff;
+                p0[7] = (total >> 8) & 0xff;
+                if (firstTake > 0) p0.set(payload.subarray(0, firstTake), 8);
+                emitNotify(mock.txListeners, p0);
+
+                let off = firstTake;
+                let seq = 1;
+                while (off < total) {
+                  const take = Math.min(total - off, maxChunk - 4);
+                  const pkt = new Uint8Array(4 + take);
+                  pkt[0] = (off + take === total) ? 0x02 : 0;
+                  pkt[1] = reqId;
+                  pkt[2] = op;
+                  pkt[3] = seq & 0xff;
+                  pkt.set(payload.subarray(off, off + take), 4);
+                  emitNotify(mock.txListeners, pkt);
+                  off += take;
+                  seq = (seq + 1) & 0xff;
+                }
+              }
+
+              mock.pushLiveFrame = function (obj, maxChunk) {
+                if (!mock.connected || !mock.liveSubscribed) return;
+                const payload = enc.encode(JSON.stringify(obj));
+                const cap = (maxChunk || 40) - 3;
+                const total = Math.max(1, Math.ceil(payload.length / cap));
+                for (let idx = 0; idx < total; idx++) {
+                  const slice = payload.subarray(idx * cap, (idx + 1) * cap);
+                  const pkt = new Uint8Array(3 + slice.length);
+                  pkt[0] = 7;
+                  pkt[1] = idx;
+                  pkt[2] = total;
+                  pkt.set(slice, 3);
+                  emitNotify(mock.liveListeners, pkt);
+                }
+              };
+
+              let rxAsm = null;
+
+              const rxChar = {
+                uuid: RX_UUID,
+                async writeValueWithResponse(buf) {
+                  const bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf.buffer || buf);
+                  mock.lastWriteChunkSize = Math.max(mock.lastWriteChunkSize, bytes.length);
+                  const flags = bytes[0], reqId = bytes[1], op = bytes[2], seq = bytes[3];
+                  if (flags & 0x01) {
+                    const param = bytes[4] | (bytes[5] << 8);
+                    const total = bytes[6] | (bytes[7] << 8);
+                    const out = new Uint8Array(total);
+                    out.set(bytes.subarray(8), 0);
+                    rxAsm = { reqId, op, param, total, got: bytes.length - 8, buf: out };
+                  } else {
+                    rxAsm.buf.set(bytes.subarray(4), rxAsm.got);
+                    rxAsm.got += bytes.length - 4;
+                  }
+                  if (flags & 0x02) {
+                    const req = rxAsm;
+                    rxAsm = null;
+                    const body = req.total > 0 ? dec.decode(req.buf) : '';
+                    setTimeout(() => {
+                      if (!mock.connected) return;
+                      if (req.op === 1) {
+                        const padMap = mock.padMaps[mock.padMac] || [0,1,2,3,4,5,6,7,8,9,10,11];
+                        sendRpcResponse(req.reqId, req.op, 200, JSON.stringify({
+                          pad: true, model: '8BitDo Lite 2', padId: mock.padMac, padMap,
+                          padBattery: 88, voltage: 4.18, current: 0.35, charging: true,
+                          switchHint: null, motion: true, imu: true, tilt: [0,0,0],
+                          transport: 'ble', bleName: 'Atom-AB92', bleMtu: 185, protoVersion: 1,
+                          ip: null, boot: 12, nvsFree: 400, fsOk: true, fsTotal: 1441792, fsFree: 1200000,
+                          progSaved: true, progBytes: mock.programJson.length, progHash: '11223344',
+                          savedBytes: mock.programJson.length, savedHash: '11223344',
+                          livePort: 0, liveBle: true
+                        }), 40);
+                      } else if (req.op === 2) {
+                        sendRpcResponse(req.reqId, req.op, 200, mock.programJson, 40);
+                      } else if (req.op === 3) {
+                        mock.uploads.push(body);
+                        mock.programJson = body;
+                        sendRpcResponse(req.reqId, req.op, 200, JSON.stringify({
+                          ok: true, runningInRam: true, saved: true,
+                          bytes: body.length, hash: 'aabbccdd', fsFree: 1190000
+                        }), 40);
+                      } else if (req.op === 4) {
+                        sendRpcResponse(req.reqId, req.op, 200, '#12 100 BOOT ble\\n#12 200 BLE on', 20);
+                      } else if (req.op === 7) {
+                        const parsed = JSON.parse(body);
+                        const map = parsed.reset ? [0,1,2,3,4,5,6,7,8,9,10,11] : parsed.map;
+                        mock.padMaps[parsed.padId || mock.padMac] = map;
+                        sendRpcResponse(req.reqId, req.op, 200, JSON.stringify({
+                          ok: true, saved: true, padId: parsed.padId || mock.padMac,
+                          map, custom: !parsed.reset, savedCount: 1
+                        }), 40);
+                      } else if (req.op === 8) {
+                        mock.liveWantsImu = !!(req.param & 1);
+                        sendRpcResponse(req.reqId, req.op, 200, '{"ok":true}', 20);
+                        mock.pushLiveFrame({
+                          pad: 1, b: 1, bl: 1, ab: 0, abl: 0, ax: [256, 0, 0, 0], tk: 0.01,
+                          sv: [90, -1, -1, -1], m: [50, 0], mx: ['HEART', 'RED'], h: '11223344', v: {}
+                        }, 36);
+                      }
+                    }, 5);
+                  }
+                }
+              };
+
+              const txChar = {
+                uuid: TX_UUID,
+                addEventListener(ev, fn) { if (ev === 'characteristicvaluechanged') mock.txListeners.push(fn); },
+                removeEventListener(ev, fn) { mock.txListeners = mock.txListeners.filter(x => x !== fn); },
+                async startNotifications() {},
+                async stopNotifications() {}
+              };
+
+              const liveChar = {
+                uuid: LIVE_UUID,
+                addEventListener(ev, fn) { if (ev === 'characteristicvaluechanged') mock.liveListeners.push(fn); },
+                removeEventListener(ev, fn) { mock.liveListeners = mock.liveListeners.filter(x => x !== fn); },
+                async startNotifications() { mock.liveSubscribed = true; },
+                async stopNotifications() { mock.liveSubscribed = false; }
+              };
+
+              const service = {
+                async getCharacteristic(u) {
+                  if (u === RX_UUID) return rxChar;
+                  if (u === TX_UUID) return txChar;
+                  if (u === LIVE_UUID) return liveChar;
+                  throw new Error('Unknown char ' + u);
+                }
+              };
+
+              const device = {
+                name: 'Atom-AB92',
+                addEventListener(ev, fn) { if (ev === 'gattserverdisconnected') mock.discListeners.push(fn); },
+                removeEventListener(ev, fn) { mock.discListeners = mock.discListeners.filter(x => x !== fn); },
+                gatt: {
+                  get connected() { return mock.connected; },
+                  async connect() { mock.connected = true; return { async getPrimaryService(u) { if (u !== SVC_UUID) throw new Error('bad svc'); return service; } }; },
+                  disconnect() {
+                    if (!mock.connected) return;
+                    mock.connected = false;
+                    mock.disconnectedCount++;
+                    mock.discListeners.slice().forEach(fn => fn());
+                  }
+                }
+              };
+
+              Object.defineProperty(navigator, 'bluetooth', {
+                configurable: true,
+                value: {
+                  async requestDevice(opts) {
+                    if (!opts || !opts.filters || opts.filters[0].services[0] !== SVC_UUID) {
+                      throw new Error('Wrong BLE service filter');
+                    }
+                    return device;
+                  }
+                }
+              });
+            })();
+            """
+        )
+
+        self._open_ide()
+
+        # Przed połączeniem: tryb BLE (bez HTTP) pokazuje „Atom: kliknij Połącz” i przycisk „Połącz”.
+        page.wait_for_function(
+            "() => document.getElementById('bleBtnText').textContent === 'Połącz'"
+        )
+        self.assertEqual(page.locator("#linkLabel").inner_text(), "Atom: kliknij Połącz")
+
+        # Kliknij „Połącz” -> łączy przez BLE, aktualizuje HUD, przełącza przycisk na „Rozłącz”.
+        page.click("#bleBtn")
+        page.wait_for_function(
+            "() => document.getElementById('bleBtnText').textContent === 'Rozłącz' && "
+            "document.getElementById('linkLabel').textContent.includes('Atom-AB92')"
+        )
+        self.assertIn("4.18 V", page.locator("#linkLabel").inner_text())
+        self.assertIn("8BitDo Lite 2", page.locator("#padLabel").inner_text())
+
+        # Live View po BLE (wielopaczkowe powiadomienia LIVE_TX) wyświetla stan robota.
+        page.wait_for_function(
+            "() => !document.getElementById('chipMatrix').classList.contains('is-hidden')"
+        )
+        self.assertIn("SV1 90°", page.locator("#hudMatrixMeta").inner_text())
+
+        # Upload programu po BLE (wielopaczkowy zapis CMD_RX z wykorzystaniem wynegocjowanego MTU).
+        page.evaluate(
+            """
+            () => {
+              const ws = Blockly.getMainWorkspace();
+              const b = ws.newBlock('atom_matrix_icon');
+              b.setFieldValue('HEART', 'ICON');
+              b.setFieldValue('RED', 'COLOR');
+              b.initSvg(); b.render();
+              const loop = ws.getTopBlocks(false)[0];
+              const body = loop.getInputTargetBlock('DO');
+              if (body && body.nextConnection) body.nextConnection.connect(b.previousConnection);
+            }
+            """
+        )
+        page.click("#uploadBtn")
+        page.wait_for_function("() => window.__mockBle.uploads.length === 1")
+        self.assertGreater(page.evaluate("() => window.__mockBle.lastWriteChunkSize"), 20)
+
+        # Remapowanie przycisku po BLE.
+        page.click("#chipPad")
+        page.click("#padRemapToggleBtn")
+        page.click("#padSwapAbxyBtn")
+        page.wait_for_function(
+            "() => window.__mockBle.padMaps['AA:BB:CC:DD:EE:01'] && "
+            "window.__mockBle.padMaps['AA:BB:CC:DD:EE:01'][0] === 1"
+        )
+        page.click("#chipPad")
+
+        # Pobranie logów Atoma po BLE (wielopaczkowy RSP_TX z MTU 20 B).
+        page.click("#diagBtn")
+        page.wait_for_function(
+            "() => document.getElementById('diagContent').textContent.includes('BOOT ble')"
+        )
+        page.click("#diagModal .icon-btn")
+
+        # Przycisk „Rozłącz” rozłącza GATT i wraca do „Połącz”.
+        page.click("#bleBtn")
+        page.wait_for_function(
+            "() => document.getElementById('bleBtnText').textContent === 'Połącz' && "
+            "window.__mockBle.disconnectedCount === 1"
+        )
+        self.assertEqual(page.locator("#linkLabel").inner_text(), "Atom: rozłączono")
+
+        self._assert_no_js_errors()
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

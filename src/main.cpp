@@ -2,36 +2,20 @@
 #include <ArduinoJson.h>
 #include <Bluepad32.h>
 #include <Adafruit_NeoPixel.h>
-#include <ESPmDNS.h>
 #include <LittleFS.h>
 #include <Preferences.h>
-#include <WebServer.h>
-#include <WiFi.h>
 #include <Wire.h>
 #include <math.h>
 #include <SparkFun_BMI270_Arduino_Library.h>
-#include "esp_coexist.h"
 #include "esp_system.h"
-#include "esp_wifi.h"
 #include <freertos/semphr.h>
 #include <stdarg.h>
-#include <sys/select.h>
+#include "ble_studio.h"
 #include "demo_program.h"
 #include "runtime.h"
 
-#if __has_include("wifi_secrets.h")
-#include "wifi_secrets.h"
-#else
-struct WifiCred {
-    const char *ssid;
-    const char *pass;
-};
-static const WifiCred WIFI_NETWORKS[] = {{nullptr, nullptr}};
-static const size_t WIFI_NETWORK_COUNT = 0;
-#endif
-
 /* Atom Studio — M5Atom Matrix v1.1 na Atomic Motion v1.2.
- * Program z edytora przychodzi jako JSON (POST /api/upload).
+ * Komunikacja z edytorem Atom Studio (PWA) odbywa się po BLE GATT (bez Wi-Fi).
  * Kilka pętli WHILE wykonuje się na zmianę, raz na klatkę, także bez pada.
  * Silnik bez komendy w tej klatce staje. Serwo trzyma ostatni kąt.
  */
@@ -43,13 +27,8 @@ static const uint8_t MOTION_ADDR = 0x38;
 static const uint8_t INA_ADDR = 0x40;
 static const uint8_t IMU_ADDR = 0x68;
 
-static const char *AP_SSID = "Atom-Studio";
-
 Adafruit_NeoPixel matrix(NUM_LEDS, MATRIX_PIN, NEO_GRB + NEO_KHZ800);
 ControllerPtr myController = nullptr;
-WebServer server(80);
-WiFiServer liveServer(81);
-WiFiClient liveClient;
 Preferences prefs;
 ProgramRuntime robot;
 
@@ -83,17 +62,13 @@ unsigned long imuLastUs = 0;
 BMI270 bmi270;
 // Czas od poprzedniego przebiegu programu (s). Do prędkość += a * tick.
 float loopTickSec = 0.01f;
-size_t homeNetIndex = 0;
 float batteryVolts = -1;
 float batteryAmps = 0;  // INA226: po korekcie znaku + = ładowanie (Rshunt 0.02 Ω)
 unsigned long matrixHoldUntil = 0;
 bool showingUsbOffX = false;
 uint16_t liveBtnLatch = 0;
 bool liveAtomLatch = false;
-bool liveWantsImu = false;
-unsigned long livePollImuUntil = 0;
 unsigned long liveLastSendMs = 0;
-unsigned long liveBlockedSinceMs = 0;
 uint32_t liveLastHash = 0;
 
 // Dwa oddzielne pierścienie logów:
@@ -316,16 +291,6 @@ void pushBtNote(const char *text) {
     if (padLock) xSemaphoreGive(padLock);
 }
 
-void addCors() {
-    server.sendHeader("Access-Control-Allow-Origin", "*");
-    server.sendHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-    server.sendHeader("Access-Control-Allow-Headers", "Content-Type");
-}
-
-void sendJson(int code, const String &body) {
-    addCors();
-    server.send(code, "application/json", body);
-}
 
 bool i2cPresent(uint8_t addr) {
     Wire.beginTransmission(addr);
@@ -854,7 +819,7 @@ bool saveProgram(const String &body, String &errOut) {
     const uint32_t expectedHash = fnv1a32((const uint8_t *)body.c_str(), len);
 
     if (!editorOk) {
-        editorOk = LittleFS.begin(false);
+        editorOk = LittleFS.begin(true);
     }
 
     if (editorOk) {
@@ -1119,7 +1084,7 @@ bool savePadMaps() {
     body += '}';
 
     if (!editorOk) {
-        editorOk = LittleFS.begin(false);
+        editorOk = LittleFS.begin(true);
     }
     if (editorOk) {
         if (LittleFS.exists(PADMAPS_TMP_PATH)) LittleFS.remove(PADMAPS_TMP_PATH);
@@ -1214,7 +1179,7 @@ bool setPadMapEntry(const char *mac, const uint8_t map[BTN_COUNT], bool &savedOu
 
 bool powerHintUsbSwitchOff();
 
-void handleStatus() {
+String buildStatusJson() {
     char volt[16];
     if (batteryVolts >= 2.0f && batteryVolts <= 5.2f) snprintf(volt, sizeof(volt), "%.2f", batteryVolts);
     else snprintf(volt, sizeof(volt), "null");
@@ -1225,10 +1190,6 @@ void handleStatus() {
     const char *charge =
         !inaOk ? "null" : (batteryAmps > 0.03f ? "true" : (batteryAmps < -0.03f ? "false" : "null"));
     const char *switchHint = powerHintUsbSwitchOff() ? "\"off\"" : "null";
-    char ip[16] = "";
-    if (WiFi.status() == WL_CONNECTED) {
-        strncpy(ip, WiFi.localIP().toString().c_str(), sizeof(ip) - 1);
-    }
     char model[32] = "";
     char padMac[18] = "";
     char padBat[8] = "null";
@@ -1241,15 +1202,15 @@ void handleStatus() {
     }
     char padMapJson[48];
     formatPadMapArrayJson(activePadMap, padMapJson, sizeof(padMapJson));
-    char body[960];
+    char body[1024];
     snprintf(body, sizeof(body),
              "{\"pad\":%s,\"model\":%s%s%s,\"padId\":%s%s%s,\"padMap\":%s,\"padBattery\":%s,\"voltage\":%s,\"current\":%s,\"charging\":%s,"
              "\"switchHint\":%s,\"motion\":%s,\"imu\":%s,"
-             "\"tilt\":[%.1f,%.1f,%.1f],\"ssid\":\"Atom-Studio\",\"ip\":%s%s%s,"
+             "\"tilt\":[%.1f,%.1f,%.1f],\"transport\":\"ble\",\"bleName\":\"%s\",\"bleMtu\":%u,\"protoVersion\":1,\"ip\":null,"
              "\"boot\":%lu,\"nvsFree\":%u,"
              "\"fsOk\":%s,\"fsTotal\":%u,\"fsFree\":%u,"
              "\"progSaved\":%s,\"progBytes\":%u,\"progHash\":%s%s%s,"
-             "\"savedBytes\":%u,\"savedHash\":%s%s%s,\"livePort\":81}",
+             "\"savedBytes\":%u,\"savedHash\":%s%s%s,\"livePort\":0,\"liveBle\":true}",
              padConnected() ? "true" : "false",
              model[0] ? "\"" : "",
              model[0] ? model : "null",
@@ -1266,9 +1227,8 @@ void handleStatus() {
              motionOk ? "true" : "false",
              imuOk ? "true" : "false",
              tiltDeg[0], tiltDeg[1], tiltDeg[2],
-             ip[0] ? "\"" : "",
-             ip[0] ? ip : "null",
-             ip[0] ? "\"" : "",
+             bleStudioDeviceName(),
+             (unsigned)bleStudioMtu(),
              (unsigned long)bootCount,
              (unsigned)cachedNvsFree,
              editorOk ? "true" : "false",
@@ -1283,7 +1243,7 @@ void handleStatus() {
              savedProgHash[0] ? "\"" : "",
              savedProgHash[0] ? savedProgHash : "null",
              savedProgHash[0] ? "\"" : "");
-    sendJson(200, body);
+    return String(body);
 }
 
 uint16_t currentBtnMask() {
@@ -1369,392 +1329,57 @@ size_t formatLiveJson(char *out, size_t cap, bool includeImu) {
     return pos;
 }
 
-void handleLiveSnapshot() {
-    bool reqImu = server.hasArg("imu") && server.arg("imu") == "1";
-    if (reqImu) livePollImuUntil = millis() + 2500;
-    char body[480];
-    formatLiveJson(body, sizeof(body), robot.programUsesImu || reqImu);
-    liveBtnLatch = 0;
-    liveAtomLatch = false;
-    sendJson(200, body);
-}
-
-bool socketWritableNow(int fd) {
-    if (fd < 0) return false;
-    fd_set wfds;
-    FD_ZERO(&wfds);
-    FD_SET(fd, &wfds);
-    struct timeval tv;
-    tv.tv_sec = 0;
-    tv.tv_usec = 0;
-    return select(fd + 1, nullptr, &wfds, nullptr, &tv) > 0;
-}
-
-void serviceLiveSse() {
-    WiFiClient incoming = liveServer.accept();
-    if (incoming) {
-        if (liveClient) liveClient.stop();
-        liveClient = incoming;
-        liveClient.setNoDelay(true);
-        liveWantsImu = false;
-
-        char reqLine[96] = "";
-        size_t rlen = 0;
-        unsigned long t0 = millis();
-        while (liveClient.connected() && millis() - t0 < 15) {
-            if (!liveClient.available()) {
-                delay(1);
-                continue;
-            }
-            char c = (char)liveClient.read();
-            if (c == '\n') break;
-            if (c != '\r' && rlen + 1 < sizeof(reqLine)) reqLine[rlen++] = c;
-        }
-        reqLine[rlen] = '\0';
-        if (strstr(reqLine, "imu=1") != nullptr) liveWantsImu = true;
-        while (liveClient.available()) liveClient.read();
-
-        static const char SSE_HDR[] =
-            "HTTP/1.1 200 OK\r\n"
-            "Content-Type: text/event-stream\r\n"
-            "Cache-Control: no-cache\r\n"
-            "Access-Control-Allow-Origin: *\r\n"
-            "Connection: keep-alive\r\n\r\n";
-        liveClient.write((const uint8_t *)SSE_HDR, sizeof(SSE_HDR) - 1);
+void serviceBleLive() {
+    if (!bleStudioIsLiveSubscribed()) {
         liveLastSendMs = 0;
         liveLastHash = 0;
-        liveBlockedSinceMs = 0;
-    }
-
-    if (!liveClient) return;
-    if (!liveClient.connected()) {
-        liveClient.stop();
-        liveWantsImu = false;
         return;
     }
-
     unsigned long now = millis();
-    if (liveLastSendMs != 0 && now - liveLastSendMs < 100) return;
+    bool forceSnap = bleStudioTakeLiveSnapshotRequest();
+    if (!forceSnap && liveLastSendMs != 0 && now - liveLastSendMs < 100) return;
 
     char json[480];
-    size_t jlen = formatLiveJson(json, sizeof(json), robot.programUsesImu || liveWantsImu);
+    size_t jlen = formatLiveJson(json, sizeof(json), robot.programUsesImu || bleStudioLiveWantsImu());
     if (!jlen) return;
 
     uint32_t h = fnv1a32((const uint8_t *)json, jlen);
-    bool changed = (liveLastSendMs == 0) || (h != liveLastHash);
+    bool changed = forceSnap || (liveLastSendMs == 0) || (h != liveLastHash);
     if (!changed && now - liveLastSendMs < 500) return;
 
-    if (!socketWritableNow(liveClient.fd())) {
-        if (liveBlockedSinceMs == 0) liveBlockedSinceMs = now;
-        else if (now - liveBlockedSinceMs > 1500) {
-            liveClient.stop();
-            liveWantsImu = false;
-        }
-        return;
-    }
-
-    char frame[500];
-    int flen = snprintf(frame, sizeof(frame), "data: %s\n\n", json);
-    if (flen <= 0 || (size_t)flen >= sizeof(frame)) return;
-    size_t sent = liveClient.write((const uint8_t *)frame, (size_t)flen);
-    if (sent != (size_t)flen) {
-        liveClient.stop();
-        liveWantsImu = false;
-        return;
-    }
-    liveLastSendMs = now;
-    liveLastHash = h;
-    liveBlockedSinceMs = 0;
-    liveBtnLatch = 0;
-    liveAtomLatch = false;
-}
-
-static String uploadRawBody;
-static File uploadTmpFile;
-static bool uploadStreamingToFs = false;
-static bool uploadFsWriteErr = false;
-static size_t uploadRawTotal = 0;
-static size_t uploadRawWritten = 0;
-static uint32_t uploadStreamHash = 2166136261u;
-static bool uploadRawTooBig = false;
-static bool uploadRawAllocFail = false;
-static bool uploadRawAborted = false;
-
-void handleUploadRaw() {
-    HTTPRaw &raw = server.raw();
-    if (raw.status == RAW_START) {
-        if (uploadTmpFile) uploadTmpFile.close();
-        uploadRawBody = String();
-        uploadStreamingToFs = false;
-        uploadFsWriteErr = false;
-        uploadRawTotal = 0;
-        uploadRawWritten = 0;
-        uploadStreamHash = 2166136261u;
-        uploadRawTooBig = false;
-        uploadRawAllocFail = false;
-        uploadRawAborted = false;
-
-        int cl = server.clientContentLength();
-        if (cl > (int)MAX_PROGRAM_BYTES) {
-            uploadRawTooBig = true;
-            return;
-        }
-        if (editorOk && cl > 0) {
-            updateFsStats();
-            if (cachedFsFree >= (size_t)cl + MIN_FS_MARGIN_BYTES) {
-                if (LittleFS.exists(PROGRAM_TMP_PATH)) {
-                    LittleFS.remove(PROGRAM_TMP_PATH);
-                }
-                uploadTmpFile = LittleFS.open(PROGRAM_TMP_PATH, "w");
-                if (uploadTmpFile) {
-                    uploadStreamingToFs = true;
-                    return;
-                }
-            }
-        }
-        if (cl > 0) {
-            if (!uploadRawBody.reserve((size_t)cl + 1)) {
-                uploadRawAllocFail = true;
-            }
-        }
-    } else if (raw.status == RAW_WRITE) {
-        uploadRawTotal += raw.currentSize;
-        if (uploadRawTotal > MAX_PROGRAM_BYTES) {
-            uploadRawTooBig = true;
-            uploadRawBody = String();
-            if (uploadTmpFile) {
-                uploadTmpFile.close();
-                LittleFS.remove(PROGRAM_TMP_PATH);
-            }
-            uploadStreamingToFs = false;
-            return;
-        }
-        if (uploadStreamingToFs) {
-            if (!uploadFsWriteErr && raw.currentSize > 0) {
-                for (size_t i = 0; i < raw.currentSize; i++) {
-                    uploadStreamHash ^= raw.buf[i];
-                    uploadStreamHash *= 16777619u;
-                }
-                size_t w = uploadTmpFile.write(raw.buf, raw.currentSize);
-                uploadRawWritten += w;
-                if (w != raw.currentSize) {
-                    uploadFsWriteErr = true;
-                    uploadTmpFile.close();
-                    LittleFS.remove(PROGRAM_TMP_PATH);
-                }
-            }
-            return;
-        }
-        if (!uploadRawTooBig && !uploadRawAllocFail && raw.currentSize > 0) {
-            if (!uploadRawBody.concat(raw.buf, (unsigned int)raw.currentSize)) {
-                uploadRawAllocFail = true;
-                uploadRawBody = String();
-            }
-        }
-    } else if (raw.status == RAW_END) {
-        if (uploadTmpFile) {
-            uploadTmpFile.flush();
-            uploadTmpFile.close();
-        }
-    } else if (raw.status == RAW_ABORTED) {
-        if (uploadTmpFile) {
-            uploadTmpFile.close();
-            LittleFS.remove(PROGRAM_TMP_PATH);
-        }
-        uploadStreamingToFs = false;
-        uploadRawAborted = true;
-        uploadRawBody = String();
+    if (bleStudioSendLive(json, jlen)) {
+        liveLastSendMs = now;
+        liveLastHash = h;
+        liveBtnLatch = 0;
+        liveAtomLatch = false;
     }
 }
 
-void handleUpload() {
-    if (uploadTmpFile) {
-        uploadTmpFile.flush();
-        uploadTmpFile.close();
-    }
-    if (uploadRawAborted) {
-        uploadRawBody = String();
-        if (uploadStreamingToFs) LittleFS.remove(PROGRAM_TMP_PATH);
-        uploadStreamingToFs = false;
-        noteSys("UPLOAD err=aborted", true);
-        sendJson(400, "{\"ok\":false,\"runningInRam\":false,\"saved\":false,\"error\":\"aborted\"}");
-        return;
-    }
-    if (uploadRawTooBig) {
-        uploadRawBody = String();
-        if (uploadStreamingToFs) LittleFS.remove(PROGRAM_TMP_PATH);
-        uploadStreamingToFs = false;
-        noteSysf(true, "UPLOAD err=too_big len=%u", (unsigned)uploadRawTotal);
+uint16_t handleProgramUpload(const std::string &rawBody, bool tooBig, uint16_t reportedTotal, String &respOut) {
+    if (tooBig || rawBody.size() > MAX_PROGRAM_BYTES) {
+        size_t len = tooBig ? (size_t)reportedTotal : rawBody.size();
+        noteSysf(true, "UPLOAD err=too_big len=%u", (unsigned)len);
         char resp[144];
         snprintf(resp, sizeof(resp),
                  "{\"ok\":false,\"runningInRam\":false,\"saved\":false,\"error\":\"too_big\",\"bytes\":%u,\"maxBytes\":%u}",
-                 (unsigned)uploadRawTotal, (unsigned)MAX_PROGRAM_BYTES);
-        sendJson(413, resp);
-        return;
+                 (unsigned)len, (unsigned)MAX_PROGRAM_BYTES);
+        respOut = resp;
+        return 413;
     }
-
-    if (uploadStreamingToFs) {
-        uploadStreamingToFs = false;
-        if (uploadRawTotal == 0) {
-            LittleFS.remove(PROGRAM_TMP_PATH);
-            noteSys("UPLOAD err=empty", true);
-            sendJson(400, "{\"ok\":false,\"runningInRam\":false,\"saved\":false,\"error\":\"empty\"}");
-            return;
-        }
-        if (uploadFsWriteErr || uploadRawWritten != uploadRawTotal) {
-            LittleFS.remove(PROGRAM_TMP_PATH);
-            updateFsStats();
-            const char *errCode = (cachedFsFree < uploadRawTotal + MIN_FS_MARGIN_BYTES) ? "no_space" : "tmp_write_incomplete";
-            int st = (!strcmp(errCode, "no_space")) ? 507 : 500;
-            noteSysf(true, "SAVE_ERR %s len=%u fs_free=%u", errCode, (unsigned)uploadRawTotal, (unsigned)cachedFsFree);
-            char resp[192];
-            snprintf(resp, sizeof(resp),
-                     "{\"ok\":false,\"runningInRam\":false,\"saved\":false,\"error\":\"%s\",\"bytes\":%u,\"fsFree\":%u}",
-                     errCode, (unsigned)uploadRawTotal, (unsigned)cachedFsFree);
-            sendJson(st, resp);
-            return;
-        }
-
-        // Krok A: Weryfikacja rozmiaru, hasha i flagi IMU z /program.tmp przez okno na stosie.
-        File check = LittleFS.open(PROGRAM_TMP_PATH, "r");
-        if (!check || check.size() != uploadRawTotal) {
-            if (check) check.close();
-            LittleFS.remove(PROGRAM_TMP_PATH);
-            noteSysf(true, "SAVE_ERR tmp_verify_size len=%u", (unsigned)uploadRawTotal);
-            sendJson(500, "{\"ok\":false,\"runningInRam\":false,\"saved\":false,\"error\":\"tmp_verify_size\"}");
-            return;
-        }
-        uint8_t buf[256];
-        char window[256 + 8];
-        size_t overlap = 0;
-        size_t totalRead = 0;
-        uint32_t readHash = 2166136261u;
-        bool nextUsesImu = false;
-        while (totalRead < uploadRawTotal) {
-            size_t chunk = uploadRawTotal - totalRead;
-            if (chunk > sizeof(buf)) chunk = sizeof(buf);
-            size_t got = check.read(buf, chunk);
-            if (got == 0) break;
-            for (size_t i = 0; i < got; i++) {
-                readHash ^= buf[i];
-                readHash *= 16777619u;
-            }
-            memcpy(window + overlap, buf, got);
-            window[overlap + got] = '\0';
-            if (!nextUsesImu && (strstr(window, "\"tilt\"") || strstr(window, "\"gyro\""))) {
-                nextUsesImu = true;
-            }
-            size_t combined = overlap + got;
-            overlap = combined >= 7 ? 7 : combined;
-            memmove(window, window + combined - overlap, overlap);
-            totalRead += got;
-        }
-        check.close();
-        if (totalRead != uploadRawTotal || readHash != uploadStreamHash) {
-            LittleFS.remove(PROGRAM_TMP_PATH);
-            noteSysf(true, "SAVE_ERR tmp_verify_hash len=%u", (unsigned)uploadRawTotal);
-            sendJson(500, "{\"ok\":false,\"runningInRam\":false,\"saved\":false,\"error\":\"tmp_verify_hash\"}");
-            return;
-        }
-
-        // Krok B: Zwolnij stary AST przed parsowaniem z pliku, z pełnym rollbackiem w razie błędu.
-        robot.program.clear();
-        File jf = LittleFS.open(PROGRAM_TMP_PATH, "r");
-        DeserializationError err = jf ? deserializeJson(robot.program, jf) : DeserializationError::InvalidInput;
-        if (jf) jf.close();
-        if (err || !robot.program["loops"].is<JsonArray>()) {
-            Serial.printf("JSON odrzucony: %s\n", err.c_str());
-            LittleFS.remove(PROGRAM_TMP_PATH);
-            restorePreviousProgram();
-            if (err == DeserializationError::NoMemory) {
-                noteSysf(true, "UPLOAD err=too_big_ram len=%u", (unsigned)uploadRawTotal);
-                char resp[144];
-                snprintf(resp, sizeof(resp),
-                         "{\"ok\":false,\"runningInRam\":false,\"saved\":false,\"error\":\"too_big\",\"bytes\":%u,\"maxBytes\":%u}",
-                         (unsigned)uploadRawTotal, (unsigned)MAX_PROGRAM_BYTES);
-                sendJson(413, resp);
-            } else {
-                noteSysf(true, "UPLOAD err=bad_json len=%u reason=%s",
-                         (unsigned)uploadRawTotal, err ? err.c_str() : "no_loops");
-                sendJson(400, "{\"ok\":false,\"runningInRam\":false,\"saved\":false,\"error\":\"json\"}");
-            }
-            return;
-        }
-
-        // Krok C: Aktywacja programu w RAM i atomowa podmiana /program.tmp -> /program.json.
-        runtimeActivateLoadedProgram(robot, nextUsesImu, motionHooks());
-        ramProgBytes = uploadRawTotal;
-        formatHash32(uploadStreamHash, ramProgHash);
-
-        bool renamed = LittleFS.rename(PROGRAM_TMP_PATH, PROGRAM_PATH);
-        if (!renamed && LittleFS.exists(PROGRAM_PATH)) {
-            LittleFS.remove(PROGRAM_PATH);
-            renamed = LittleFS.rename(PROGRAM_TMP_PATH, PROGRAM_PATH);
-        }
-        bool finalOk = false;
-        if (renamed) {
-            File fin = LittleFS.open(PROGRAM_PATH, "r");
-            if (fin && fin.size() == uploadRawTotal) finalOk = true;
-            if (fin) fin.close();
-        } else {
-            LittleFS.remove(PROGRAM_TMP_PATH);
-        }
-
-        char resp[256];
-        if (finalOk) {
-            savedProgBytes = uploadRawTotal;
-            strcpy(savedProgHash, ramProgHash);
-            progSaved = true;
-            updateFsStats();
-            noteSysf(false, "UPLOAD ok len=%u hash=%s", (unsigned)ramProgBytes, ramProgHash);
-            noteSysf(true, "SAVE_OK len=%u fs_free=%u", (unsigned)ramProgBytes, (unsigned)cachedFsFree);
-            Serial.printf("Program wgrany i zapisany, %u B (%s)\n", (unsigned)ramProgBytes, ramProgHash);
-            snprintf(resp, sizeof(resp),
-                     "{\"ok\":true,\"runningInRam\":true,\"saved\":true,\"bytes\":%u,\"hash\":\"%s\",\"fsFree\":%u}",
-                     (unsigned)ramProgBytes, ramProgHash, (unsigned)cachedFsFree);
-            sendJson(200, resp);
-            return;
-        }
-
-        progSaved = false;
-        updateFsStats();
-        noteSysf(true, "SAVE_ERR rename_failed len=%u fs_free=%u",
-                 (unsigned)ramProgBytes, (unsigned)cachedFsFree);
-        Serial.printf("BLAD zapisu programu (%u B, %s): rename_failed\n",
-                      (unsigned)ramProgBytes, ramProgHash);
-        snprintf(resp, sizeof(resp),
-                 "{\"ok\":false,\"runningInRam\":true,\"saved\":false,\"error\":\"rename_failed\",\"bytes\":%u,\"hash\":\"%s\",\"fsFree\":%u}",
-                 (unsigned)ramProgBytes, ramProgHash, (unsigned)cachedFsFree);
-        sendJson(500, resp);
-        return;
-    }
-
-    if (uploadRawAllocFail) {
-        uploadRawBody = String();
-        noteSys("UPLOAD err=ram_full", true);
-        sendJson(507, "{\"ok\":false,\"runningInRam\":false,\"saved\":false,\"error\":\"ram_full\"}");
-        return;
-    }
-
-    String body = std::move(uploadRawBody);
-    uploadRawBody = String();
-    if (body.length() == 0 && uploadRawTotal == 0 && server.hasArg("plain")) {
-        body = server.arg("plain");
-    }
-    if (body.length() == 0) {
+    if (rawBody.empty()) {
         noteSys("UPLOAD err=empty", true);
-        sendJson(400, "{\"ok\":false,\"runningInRam\":false,\"saved\":false,\"error\":\"empty\"}");
-        return;
+        respOut = "{\"ok\":false,\"runningInRam\":false,\"saved\":false,\"error\":\"empty\"}";
+        return 400;
     }
-    if (body.length() > MAX_PROGRAM_BYTES) {
-        noteSysf(true, "UPLOAD err=too_big len=%u", (unsigned)body.length());
-        char resp[144];
-        snprintf(resp, sizeof(resp),
-                 "{\"ok\":false,\"runningInRam\":false,\"saved\":false,\"error\":\"too_big\",\"bytes\":%u,\"maxBytes\":%u}",
-                 (unsigned)body.length(), (unsigned)MAX_PROGRAM_BYTES);
-        sendJson(413, resp);
-        return;
+
+    String body;
+    if (!body.reserve(rawBody.size() + 1)) {
+        noteSys("UPLOAD err=ram_full", true);
+        respOut = "{\"ok\":false,\"runningInRam\":false,\"saved\":false,\"error\":\"ram_full\"}";
+        return 507;
     }
+    body.concat(rawBody.data(), (unsigned int)rawBody.size());
+
     bool noMem = false;
     if (!loadProgramText(body.c_str(), &noMem)) {
         if (noMem) {
@@ -1763,12 +1388,12 @@ void handleUpload() {
             snprintf(resp, sizeof(resp),
                      "{\"ok\":false,\"runningInRam\":false,\"saved\":false,\"error\":\"too_big\",\"bytes\":%u,\"maxBytes\":%u}",
                      (unsigned)body.length(), (unsigned)MAX_PROGRAM_BYTES);
-            sendJson(413, resp);
-        } else {
-            noteSysf(true, "UPLOAD err=bad_json len=%u", (unsigned)body.length());
-            sendJson(400, "{\"ok\":false,\"runningInRam\":false,\"saved\":false,\"error\":\"json\"}");
+            respOut = resp;
+            return 413;
         }
-        return;
+        noteSysf(true, "UPLOAD err=bad_json len=%u", (unsigned)body.length());
+        respOut = "{\"ok\":false,\"runningInRam\":false,\"saved\":false,\"error\":\"json\"}";
+        return 400;
     }
 
     ramProgBytes = body.length();
@@ -1785,8 +1410,8 @@ void handleUpload() {
         snprintf(resp, sizeof(resp),
                  "{\"ok\":true,\"runningInRam\":true,\"saved\":true,\"bytes\":%u,\"hash\":\"%s\",\"fsFree\":%u}",
                  (unsigned)ramProgBytes, ramProgHash, (unsigned)cachedFsFree);
-        sendJson(200, resp);
-        return;
+        respOut = resp;
+        return 200;
     }
 
     progSaved = (savedProgHash[0] != '\0' && savedProgBytes == ramProgBytes && strcmp(savedProgHash, ramProgHash) == 0);
@@ -1794,44 +1419,27 @@ void handleUpload() {
              saveErr.c_str(), (unsigned)ramProgBytes, (unsigned)cachedFsFree);
     Serial.printf("BLAD zapisu programu (%u B, %s): %s\n",
                   (unsigned)ramProgBytes, ramProgHash, saveErr.c_str());
-    int status = (saveErr == "no_space" || saveErr == "nvs_no_space" || saveErr == "littlefs_unavailable_too_big_for_nvs")
-                     ? 507
-                     : 500;
+    uint16_t status = (saveErr == "no_space" || saveErr == "nvs_no_space" || saveErr == "littlefs_unavailable_too_big_for_nvs")
+                          ? 507
+                          : 500;
     snprintf(resp, sizeof(resp),
              "{\"ok\":false,\"runningInRam\":true,\"saved\":false,\"error\":\"%s\",\"bytes\":%u,\"hash\":\"%s\",\"fsFree\":%u}",
              saveErr.c_str(), (unsigned)ramProgBytes, ramProgHash, (unsigned)cachedFsFree);
-    sendJson(status, resp);
+    respOut = resp;
+    return status;
 }
 
-void handleProgram() {
+String buildProgramJson() {
     String body;
     if (progSaved && editorOk && LittleFS.exists(PROGRAM_PATH) && readFileToString(PROGRAM_PATH, body)) {
-        sendJson(200, body);
-        return;
+        return body;
     }
     serializeJson(robot.program, body);
     if (!body.length()) body = "{\"loops\":[]}";
-    sendJson(200, body);
+    return body;
 }
 
-void handleOptions() {
-    addCors();
-    server.send(204);
-}
-
-void handleLog() {
-    addCors();
-    server.send(200, "text/plain; charset=utf-8", logText());
-}
-
-void handleBtForget() {
-    forgetBtRequested = true;
-    BP32.enableNewBluetoothConnections(true);
-    noteSys("BT forget", true);
-    sendJson(200, "{\"ok\":true}");
-}
-
-void handlePadMapGet() {
+String buildPadMapGetJson() {
     syncActivePadMap();
     char mapJson[48];
     formatPadMapArrayJson(activePadMap, mapJson, sizeof(mapJson));
@@ -1855,34 +1463,33 @@ void handlePadMapGet() {
              mapJson,
              custom ? "true" : "false",
              padMapCount);
-    sendJson(200, body);
+    return String(body);
 }
 
-void handlePadMapPost() {
+uint16_t handlePadMapSetBody(const std::string &raw, String &respOut) {
     syncActivePadMap();
-    String raw = server.hasArg("plain") ? server.arg("plain") : "";
-    if (raw.length() == 0 || raw.length() > 512) {
-        sendJson(400, "{\"ok\":false,\"error\":\"bad_body\"}");
-        return;
+    if (raw.empty() || raw.size() > 512) {
+        respOut = "{\"ok\":false,\"error\":\"bad_body\"}";
+        return 400;
     }
     JsonDocument doc;
     if (deserializeJson(doc, raw) != DeserializationError::Ok || !doc.is<JsonObject>()) {
-        sendJson(400, "{\"ok\":false,\"error\":\"json\"}");
-        return;
+        respOut = "{\"ok\":false,\"error\":\"json\"}";
+        return 400;
     }
     char targetMac[18] = "";
     const char *reqPadId = doc["padId"] | "";
     if (reqPadId[0]) {
         if (!normalizePadMac(reqPadId, targetMac)) {
-            sendJson(400, "{\"ok\":false,\"error\":\"invalid_pad_id\"}");
-            return;
+            respOut = "{\"ok\":false,\"error\":\"invalid_pad_id\"}";
+            return 400;
         }
     } else if (activePadMac[0]) {
         strncpy(targetMac, activePadMac, sizeof(targetMac) - 1);
         targetMac[sizeof(targetMac) - 1] = '\0';
     } else {
-        sendJson(400, "{\"ok\":false,\"error\":\"no_pad\"}");
-        return;
+        respOut = "{\"ok\":false,\"error\":\"no_pad\"}";
+        return 400;
     }
 
     uint8_t nextMap[BTN_COUNT];
@@ -1890,32 +1497,32 @@ void handlePadMapPost() {
         runtimeIdentityButtonMap(nextMap);
     } else {
         if (!doc["map"].is<JsonArray>()) {
-            sendJson(400, "{\"ok\":false,\"error\":\"missing_map\"}");
-            return;
+            respOut = "{\"ok\":false,\"error\":\"missing_map\"}";
+            return 400;
         }
         JsonArray arr = doc["map"].as<JsonArray>();
         if (arr.size() != BTN_COUNT) {
-            sendJson(400, "{\"ok\":false,\"error\":\"invalid_map\"}");
-            return;
+            respOut = "{\"ok\":false,\"error\":\"invalid_map\"}";
+            return 400;
         }
         for (int i = 0; i < BTN_COUNT; i++) {
             int v = arr[i] | -1;
             if (v < 0 || v >= BTN_COUNT) {
-                sendJson(400, "{\"ok\":false,\"error\":\"invalid_map\"}");
-                return;
+                respOut = "{\"ok\":false,\"error\":\"invalid_map\"}";
+                return 400;
             }
             nextMap[i] = (uint8_t)v;
         }
         if (!runtimeValidButtonMap(nextMap)) {
-            sendJson(400, "{\"ok\":false,\"error\":\"invalid_map\"}");
-            return;
+            respOut = "{\"ok\":false,\"error\":\"invalid_map\"}";
+            return 400;
         }
     }
 
     bool saved = false;
     if (!setPadMapEntry(targetMac, nextMap, saved)) {
-        sendJson(400, "{\"ok\":false,\"error\":\"invalid_map\"}");
-        return;
+        respOut = "{\"ok\":false,\"error\":\"invalid_map\"}";
+        return 400;
     }
     bool custom = !runtimeIsIdentityButtonMap(nextMap);
     noteSysf(false, "PADMAP %s %s saved=%d", custom ? "set" : "reset", targetMac, saved ? 1 : 0);
@@ -1930,22 +1537,54 @@ void handlePadMapPost() {
              mapJson,
              custom ? "true" : "false",
              padMapCount);
-    sendJson(200, resp);
+    respOut = resp;
+    return 200;
 }
 
-void handleEditorRoot() {
-    if (!editorOk) {
-        server.send(503, "text/plain", "Edytor nie jest wgrany");
-        return;
+void serviceBleStudio() {
+    char bleNote[48];
+    while (bleStudioPollNote(bleNote, sizeof(bleNote))) {
+        noteSys(bleNote, false);
     }
-    File file = LittleFS.open("/index.html", "r");
-    if (!file) {
-        server.send(503, "text/plain", "Brak index.html");
-        return;
+
+    BleStudioRequest req;
+    if (bleStudioTakeRequest(req)) {
+        uint16_t status = 200;
+        String resp;
+        switch (req.op) {
+            case BLE_OP_STATUS:
+                resp = buildStatusJson();
+                break;
+            case BLE_OP_PROGRAM:
+                resp = buildProgramJson();
+                break;
+            case BLE_OP_UPLOAD:
+                status = handleProgramUpload(req.body, req.tooBig, req.totalLen, resp);
+                break;
+            case BLE_OP_LOG:
+                resp = logText();
+                break;
+            case BLE_OP_BTFORGET:
+                forgetBtRequested = true;
+                BP32.enableNewBluetoothConnections(true);
+                noteSys("BT forget", true);
+                resp = "{\"ok\":true}";
+                break;
+            case BLE_OP_PADMAP_GET:
+                resp = buildPadMapGetJson();
+                break;
+            case BLE_OP_PADMAP_SET:
+                status = handlePadMapSetBody(req.body, resp);
+                break;
+            default:
+                status = 400;
+                resp = "{\"ok\":false,\"error\":\"unknown_op\"}";
+                break;
+        }
+        bleStudioSendResponse(req.reqId, req.op, status, resp.c_str(), resp.length());
     }
-    server.sendHeader("Cache-Control", "no-cache");
-    server.streamFile(file, "text/html");
-    file.close();
+
+    serviceBleLive();
 }
 
 bool inaRead16(uint8_t reg, uint16_t *out) {
@@ -2003,6 +1642,7 @@ void pollButton() {
         if (!forgot && millis() - downSince > 2500) {
             noteSys("BT forget", true);
             forgetBtRequested = true;
+            bleStudioDisconnectClient();
             forgot = true;
             matrixHoldUntil = millis() + 700;
             stopMotors();
@@ -2109,30 +1749,8 @@ void setup() {
     stopMotors();
 
     BP32.setup(&onConnectedController, &onDisconnectedController);
-
-    // Domowe Wi-Fi bez SoftAP (AP+STA+BT = wolniejsze raporty gałki).
-    // Bez zapisanych sieci: tylko AP Atom-Studio.
-    // Na tym IDF sleep MUSI być true przy WiFi+BT — inaczej abort() i boot-loop.
-    // MIN_MODEM = lżejszy sleep niż domyślny MAX (mniej falującego lagu BT).
-    WiFi.setSleep(true);
-    esp_wifi_set_ps(WIFI_PS_MIN_MODEM);
-    esp_coex_preference_set(ESP_COEX_PREFER_BT);
-    WiFi.setAutoReconnect(false);
-    WiFi.setHostname("atom");
-    if (WIFI_NETWORK_COUNT) {
-        WiFi.mode(WIFI_STA);
-        WiFi.begin(WIFI_NETWORKS[0].ssid, WIFI_NETWORKS[0].pass);
-        Serial.printf("Lacze z %s...\n", WIFI_NETWORKS[0].ssid);
-    } else {
-        WiFi.mode(WIFI_AP);
-        WiFi.softAP(AP_SSID);
-        Serial.printf("Wi-Fi %s  http://%s\n", AP_SSID, WiFi.softAPIP().toString().c_str());
-    }
-    if (MDNS.begin("atom")) {
-        MDNS.addService("http", "tcp", 80);
-        Serial.println("mDNS: http://atom.local");
-    }
     BP32.enableNewBluetoothConnections(true);
+    bleStudioInit(MAX_PROGRAM_BYTES);
 
     size_t nvsFree = 0;
     if (prefs.begin("atom", false)) {
@@ -2143,42 +1761,17 @@ void setup() {
     }
     cachedNvsFree = nvsFree;
 
-    editorOk = LittleFS.begin(false);
+    editorOk = LittleFS.begin(true);
     updateFsStats();
-    Serial.println(editorOk ? "Edytor jest w pamieci Atoma" : "Brak edytora w pamieci Atoma");
+    Serial.println(editorOk ? "LittleFS gotowy (programy/logi)" : "Brak LittleFS — tryb NVS");
     loadLog();
     dumpLog();
     esp_reset_reason_t rst = esp_reset_reason();
-    noteSysf(false, "BOOT #%lu rst=%s(%d) hw=%d/%d/%d",
+    noteSysf(false, "BOOT #%lu rst=%s(%d) hw=%d/%d/%d ble",
              (unsigned long)bootCount, resetReasonName(rst), (int)rst,
              motionOk ? 1 : 0, inaOk ? 1 : 0, imuOk ? 1 : 0);
     noteSysf(false, "FS ok=%d free=%u/%u nvs_free=%u",
              editorOk ? 1 : 0, (unsigned)cachedFsFree, (unsigned)cachedFsTotal, (unsigned)nvsFree);
-    if (!WIFI_NETWORK_COUNT) {
-        noteSysf(false, "WIFI ap %s", WiFi.softAPIP().toString().c_str());
-    }
-
-    server.on("/api/status", HTTP_GET, handleStatus);
-    server.on("/api/status", HTTP_OPTIONS, handleOptions);
-    server.on("/api/live", HTTP_GET, handleLiveSnapshot);
-    server.on("/api/live", HTTP_OPTIONS, handleOptions);
-    server.on("/api/upload", HTTP_POST, handleUpload, handleUploadRaw);
-    server.on("/api/upload", HTTP_OPTIONS, handleOptions);
-    server.on("/api/program", HTTP_GET, handleProgram);
-    server.on("/api/program", HTTP_OPTIONS, handleOptions);
-    server.on("/api/log", HTTP_GET, handleLog);
-    server.on("/api/log", HTTP_OPTIONS, handleOptions);
-    server.on("/api/btforget", HTTP_POST, handleBtForget);
-    server.on("/api/btforget", HTTP_GET, handleBtForget);
-    server.on("/api/btforget", HTTP_OPTIONS, handleOptions);
-    server.on("/api/padmap", HTTP_GET, handlePadMapGet);
-    server.on("/api/padmap", HTTP_POST, handlePadMapPost);
-    server.on("/api/padmap", HTTP_OPTIONS, handleOptions);
-    server.on("/", HTTP_GET, handleEditorRoot);
-    if (editorOk) server.serveStatic("/", LittleFS, "/");
-    server.begin();
-    liveServer.begin();
-    liveServer.setNoDelay(true);
 
     loadPadMaps();
     loadStoredOrDemo();
@@ -2188,53 +1781,9 @@ void setup() {
     Serial.println("Szukam pada (8BitDo Lite 2 / Nintendo Switch 2 Pro, przycisk parowania 3 s)");
 }
 
-void serviceHomeWifi() {
-    if (!WIFI_NETWORK_COUNT) return;
-    static bool announced = false;
-    static unsigned long lastTry = 0;
-    if (WiFi.status() == WL_CONNECTED) {
-        if (!announced) {
-            announced = true;
-            char line[48];
-            snprintf(line, sizeof(line), "WIFI on %s", WiFi.localIP().toString().c_str());
-            logNote(line);
-            Serial.printf("Domowe Wi-Fi (%s): http://%s/\n",
-                          WIFI_NETWORKS[homeNetIndex].ssid, WiFi.localIP().toString().c_str());
-            esp_wifi_set_ps(WIFI_PS_MIN_MODEM);
-            MDNS.end();
-            if (MDNS.begin("atom")) {
-                MDNS.addService("http", "tcp", 80);
-                Serial.println("mDNS: http://atom.local");
-            }
-        }
-        return;
-    }
-    if (announced) {
-        announced = false;
-        logNote("WIFI off");
-        Serial.println("Domowe Wi-Fi zerwane");
-    }
-    unsigned long now = millis();
-    if (now - lastTry < 15000) return;
-    lastTry = now;
-    Serial.printf("WiFi status=%d, nastepna siec...\n", (int)WiFi.status());
-    homeNetIndex = (homeNetIndex + 1) % WIFI_NETWORK_COUNT;
-    // Bez delay() — blokowałby serwo/BT na czas reconnectu.
-    WiFi.disconnect(false);
-    WiFi.begin(WIFI_NETWORKS[homeNetIndex].ssid, WIFI_NETWORKS[homeNetIndex].pass);
-    Serial.printf("Lacze z %s...\n", WIFI_NETWORKS[homeNetIndex].ssid);
-}
-
 void loop() {
     unsigned long now = millis();
     syncActivePadMap();
-    // HTTP zawsze — Wi-Fi nie jest odcinane przy padzie (co najwyżej rzadziej).
-    static unsigned long lastHttp = 0;
-    unsigned long httpEvery = padSnap.connected ? 50 : 20;
-    if (now - lastHttp >= httpEvery) {
-        lastHttp = now;
-        server.handleClient();
-    }
     if (stopMotorsRequested) {
         stopMotorsRequested = false;
         stopMotors();
@@ -2244,8 +1793,7 @@ void loop() {
     pollButton();
     liveBtnLatch |= currentBtnMask();
     if (atomPressed) liveAtomLatch = true;
-    serviceLiveSse();
-    serviceHomeWifi();
+    serviceBleStudio();
 
     static unsigned long lastTick = 0;
     static unsigned long lastProgramUs = 0;
@@ -2257,8 +1805,7 @@ void loop() {
     if (now - lastTick >= frameMs) {
         lastTick = now;
         bool wantImu = robot.programUsesImu ||
-                       (liveWantsImu && liveClient && liveClient.connected()) ||
-                       (now < livePollImuUntil);
+                       (bleStudioIsLiveSubscribed() && bleStudioLiveWantsImu());
         if (wantImu) pollImu();
         // Hint USB+OFF tylko bez pada (matrix.show psuje BT).
         if (now >= matrixHoldUntil) {
@@ -2329,7 +1876,7 @@ void loop() {
         int glitches = 0;
         for (int i = 0; i < BTN_COUNT; i++) glitches += btnGlitchN[i];
         Serial.printf("pad=%d model=%s data=%d lx=%d ly=%d A=%d bat=%d M1=%d sv=%d glitch=%d "
-                      "tilt=%.1f,%.1f gyroY=%.1f wifi=%s\n",
+                      "tilt=%.1f,%.1f gyroY=%.1f ble=%s\n",
                       padSnap.connected ? 1 : 0,
                       padSnap.model[0] ? padSnap.model : "-",
                       saw ? 1 : 0,
@@ -2341,6 +1888,6 @@ void loop() {
                       robot.sentServo[0] < 0 ? -1 : robot.sentServo[0],
                       glitches,
                       tiltDeg[0], tiltDeg[1], gyroDps[1],
-                      WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString().c_str() : "szukam");
+                      bleStudioIsConnected() ? "polaczony" : bleStudioDeviceName());
     }
 }

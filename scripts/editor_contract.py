@@ -21,6 +21,8 @@ EDITOR = ROOT / "web_editor" / "index.html"
 DATA = ROOT / "data" / "index.html"
 RUNTIME = ROOT / "src" / "runtime.cpp"
 DEMO = ROOT / "include" / "demo_program.h"
+BLE_PROTO = ROOT / "include" / "ble_protocol.h"
+WEB_DIR = ROOT / "web_editor"
 
 # Podgląd w edytorze i kolor diody. RED i BLUE różnią się świadomie.
 EXPECTED_COLORS = {
@@ -199,6 +201,45 @@ def check_inline_js(editor):
     return f"OK ({len(parser.scripts)} inline <script>)"
 
 
+def check_ble_contract(editor):
+    proto = BLE_PROTO.read_text(encoding="utf-8")
+    uuid_pairs = [
+        ("ATOM_BLE_SERVICE_UUID_STR", "BLE_SVC_UUID"),
+        ("ATOM_BLE_RX_UUID_STR", "BLE_RX_UUID"),
+        ("ATOM_BLE_TX_UUID_STR", "BLE_TX_UUID"),
+        ("ATOM_BLE_LIVE_UUID_STR", "BLE_LIVE_UUID"),
+    ]
+    for cpp_name, js_name in uuid_pairs:
+        m_cpp = re.search(rf'{cpp_name}\s*=\s*"([0-9a-f-]+)"', proto)
+        m_js = re.search(rf"{js_name}\s*=\s*'([0-9a-f-]+)'", editor)
+        if not m_cpp or not m_js:
+            fail(f"Brak definicji UUID {cpp_name} / {js_name}")
+        if m_cpp.group(1) != m_js.group(1):
+            fail(f"Rozbieżność UUID {cpp_name} ({m_cpp.group(1)}) vs {js_name} ({m_js.group(1)})")
+
+    cpp_ops = {
+        name: int(val)
+        for name, val in re.findall(r"BLE_OP_([A-Z_]+)\s*=\s*(\d+)", proto)
+    }
+    js_block = re.search(r"const BLE_OP = \{(.*?)\};", editor, re.S)
+    if not js_block:
+        fail("Nie znaleziono const BLE_OP w web_editor/index.html")
+    js_ops = {
+        name: int(val)
+        for name, val in re.findall(r"([A-Z_]+):\s*(\d+)", js_block.group(1))
+    }
+    if cpp_ops != js_ops:
+        fail(f"Rozbieżność kodów operacji BLE_OP: firmware={cpp_ops}, edytor={js_ops}")
+
+    for asset in ("manifest.webmanifest", "sw.js", "icon.svg", "icon-192.png", "icon-512.png"):
+        if not (WEB_DIR / asset).is_file():
+            fail(f"Brak pliku PWA web_editor/{asset}")
+    manifest = json.loads((WEB_DIR / "manifest.webmanifest").read_text(encoding="utf-8"))
+    if manifest.get("start_url") != "./":
+        fail("manifest.webmanifest musi mieć względny start_url './' (pod GitHub Pages)")
+    return len(cpp_ops)
+
+
 def main():
     editor = EDITOR.read_text(encoding="utf-8")
     data = DATA.read_text(encoding="utf-8")
@@ -231,12 +272,13 @@ def main():
 
     ast_count = check_ast_types(editor, runtime)
     check_demo_json()
+    ble_ops_count = check_ble_contract(editor)
     js_status = check_inline_js(editor)
 
     print(
         f"Kontrakt OK: {len(icons_js)} ikon edytora, "
         f"{len(icons_cpp)} bitmap firmware, {len(EXPECTED_COLORS)} kolorów, "
-        f"{ast_count} typów AST, DEMO_JSON OK, JS {js_status}"
+        f"{ast_count} typów AST, {ble_ops_count} komend BLE + PWA OK, DEMO_JSON OK, JS {js_status}"
     )
 
 
