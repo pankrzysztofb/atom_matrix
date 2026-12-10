@@ -204,7 +204,7 @@
       min-block-size: 24px;
       transition: transform 0.12s ease, background 0.15s ease, box-shadow 0.15s ease;
     }
-    :where(.btn, .icon-btn, .toast-close, .draft-btn, .live-dirty-pill, .chip-btn, .pad-remap-toggle, .pad-mini-btn, .pad-key):focus-visible {
+    :where(.btn, .icon-btn, .toast-close, .draft-btn, .live-dirty-pill, .chip-btn, .chip-ble, .pad-remap-toggle, .pad-mini-btn, .pad-key):focus-visible {
       outline: 3px solid #0f766e;
       outline-offset: 2px;
     }
@@ -305,48 +305,59 @@
     .atom-link-group {
       display: inline-flex;
       align-items: center;
-      gap: 4px;
+      gap: 6px;
       padding: 2px 3px 2px 11px;
       border-radius: 999px;
       background: #f1f5f9;
       border: 1px solid var(--line);
     }
-    .atom-link-group > .chip {
-      padding: 3px 6px 3px 0;
+    .atom-link-group > #chipLink {
+      padding: 3px 2px 3px 0;
       border: none;
       background: transparent;
       border-radius: 0;
     }
-    .chip-ble {
-      font-weight: 700;
+    .atom-link-group > #bleBtn {
+      display: inline-flex;
+      align-items: center;
       gap: 5px;
-      padding: 4px 10px;
+      padding: 3px 10px;
+      min-block-size: 24px;
+      border-radius: 999px;
+      border: 1px solid transparent;
+      font-family: inherit;
+      font-size: 11.5px;
+      font-weight: 700;
+      line-height: 1.2;
+      white-space: nowrap;
+      cursor: pointer;
+      transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
     }
-    .chip-ble svg {
-      width: 13px;
-      height: 13px;
+    .atom-link-group > #bleBtn svg {
+      width: 12px;
+      height: 12px;
       flex: 0 0 auto;
     }
-    .chip-ble.is-connect {
+    .atom-link-group > #bleBtn.is-connect {
       background: #0d9488;
-      border-color: #0f766e;
+      border-color: #0d9488;
       color: #ffffff;
     }
-    .chip-ble.is-connect:hover {
+    .atom-link-group > #bleBtn.is-connect:hover {
       background: #0f766e;
-      border-color: #115e59;
+      border-color: #0f766e;
     }
-    .chip-ble.is-disconnect {
-      background: #ffffff;
+    .atom-link-group > #bleBtn.is-disconnect {
+      background: rgba(255, 255, 255, 0.85);
       border-color: #cbd5e1;
-      color: #334155;
+      color: #475569;
     }
-    .chip-ble.is-disconnect:hover {
+    .atom-link-group > #bleBtn.is-disconnect:hover {
       background: #fef2f2;
       border-color: #fca5a5;
       color: #b91c1c;
     }
-    .chip-ble:disabled {
+    .atom-link-group > #bleBtn:disabled {
       opacity: 0.7;
       cursor: wait;
     }
@@ -1486,10 +1497,10 @@
           <span class="dot off" id="linkDot"></span>
           <span id="linkLabel">Atom: szukam…</span>
         </div>
-        <button type="button" class="chip chip-btn chip-ble is-connect" id="bleBtn" onclick="toggleBleConnection()" title="Połącz edytor bezpośrednio z robotem Atom">
+        <button type="button" class="chip-ble is-connect" id="bleBtn" onclick="toggleBleConnection()" title="Połącz edytor bezpośrednio z robotem Atom">
           <svg id="bleBtnIconConnect" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></svg>
           <svg id="bleBtnIconDisconnect" class="is-hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
-          <span id="bleBtnText">Połącz z Atomem</span>
+          <span id="bleBtnText">Połącz</span>
         </button>
       </div>
       <button type="button" class="chip chip-btn" id="chipPad" onclick="togglePadPopover()" aria-expanded="false" aria-controls="padPopover" title="Pad i jego bateria — kliknij, aby otworzyć podgląd przycisków i gałek na żywo">
@@ -4454,7 +4465,7 @@
       return;
     }
     btn.classList.add('is-connect');
-    txt.textContent = 'Połącz z Atomem';
+    txt.textContent = 'Połącz';
     btn.setAttribute('aria-label', 'Połącz z Atomem');
     btn.title = bleSupported()
       ? 'Połącz edytor bezpośrednio z robotem Atom'
@@ -5171,7 +5182,7 @@
       setDot('padDot', 'off');
       if (link) {
         if (!isHttpFallbackAllowed()) {
-          link.textContent = bleState.userDisconnected ? 'Atom: rozłączono' : 'Atom: kliknij Połącz';
+          link.textContent = bleState.userDisconnected ? 'Atom: rozłączono' : 'Atom: niepołączony';
         } else {
           link.textContent = 'Atom: poza siecią';
         }
