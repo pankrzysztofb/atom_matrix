@@ -1,7 +1,6 @@
 #include <Arduino.h>
 #include <ArduinoJson.h>
 #include <Bluepad32.h>
-#include <Adafruit_NeoPixel.h>
 #include <LittleFS.h>
 #include <Preferences.h>
 #include <Wire.h>
@@ -13,6 +12,7 @@
 #include "ble_studio.h"
 #include "demo_program.h"
 #include "runtime.h"
+#include "sk6812_matrix.h"
 
 /* Atom Studio — M5Atom Matrix v1.1 na Atomic Motion v1.2.
  * Komunikacja z edytorem Atom Studio (PWA) odbywa się po BLE GATT (bez Wi-Fi).
@@ -27,7 +27,7 @@ static const uint8_t MOTION_ADDR = 0x38;
 static const uint8_t INA_ADDR = 0x40;
 static const uint8_t IMU_ADDR = 0x68;
 
-Adafruit_NeoPixel matrix(NUM_LEDS, MATRIX_PIN, NEO_GRB + NEO_KHZ800);
+Sk6812Matrix matrix;
 ControllerPtr myController = nullptr;
 Preferences prefs;
 ProgramRuntime robot;
@@ -1714,7 +1714,9 @@ void setup() {
     Serial.println("\nAtom Studio start");
 
     pinMode(BUTTON_PIN, INPUT);
-    matrix.begin();
+    if (!matrix.begin(MATRIX_PIN)) {
+        Serial.println("BLAD inicjalizacji matrycy SK6812 (SPI DMA)");
+    }
     matrix.setBrightness(26); // 10% z 255
     matrix.clear();
     matrix.show();

@@ -4,6 +4,7 @@ set(srcs
     "bp32_entry.c"
     "main.cpp"
     "runtime.cpp"
+    "sk6812_matrix.cpp"
 )
 
 idf_component_register(
